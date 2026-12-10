@@ -94,14 +94,16 @@ function showLogin(needTotp = false, saved = {}) {
 }
 
 function route(user) {
-  $who.replaceChildren(user.display_name + " ", h("button", { onclick: async () => { await api("/api/auth/logout", {}); boot(); } }, "خروج"));
+  $who.replaceChildren(user.display_name + " ",
+    h("button", { onclick: () => showPinChange(true) }, "تغيير رقمي السري"), " ",
+    h("button", { onclick: async () => { await api("/api/auth/logout", {}); boot(); } }, "خروج"));
   if (user.stage === "pin_change") return showPinChange();
   if (user.stage === "totp_setup") return showTotpSetup();
   return showDashboard(user);
 }
 
-function showPinChange() {
-  render(form("يجب تغيير الرقم السري المؤقت", [
+function showPinChange(voluntary = false) {
+  render(form(voluntary ? "تغيير الرقم السري" : "يجب تغيير الرقم السري المؤقت", [
     { name: "current_pin", label: "الرقم الحالي", type: "password", inputmode: "numeric" },
     { name: "new_pin", label: "الرقم الجديد (6–12 رقماً)", type: "password", inputmode: "numeric" },
   ], "حفظ", async (v) => { await api("/api/auth/change-pin", v); boot(); }));
@@ -149,6 +151,7 @@ async function showDashboard(user) {
   }
   if (can("opening:add") && incomplete.length) nodes.push(openingForm(incomplete));
   if (drafts && drafts.entries.length) nodes.push(draftsCard(drafts.entries, can("ledger:approve"), user));
+  if (can("users:view")) nodes.push(await usersCard(user, can("users:add"), can("users:edit")));
   render(...nodes);
 }
 
@@ -182,6 +185,52 @@ function draftsCard(entries, canApprove, user) {
         try { await api(`/api/ledger/entries/${e.id}/approve`, {}); boot(); } catch (x) { err.textContent = x.message; }
       } }, "اعتماد") : h("span", { class: "muted" }, "بانتظار معتمد آخر")),
     )))), err);
+}
+
+const ROLES = {
+  admin: "مدير النظام", manager: "المدير", accountant: "المحاسب",
+  cashbox: "أمين الصندوق (يرى الصندوق فقط)", custody: "صاحب العهدة (يرى العهدة فقط)", viewer: "مطّلع",
+};
+const ROLE_SCOPE = { cashbox: [1101], custody: [1102] };
+
+async function usersCard(me, canAdd, canEdit) {
+  const { users } = await api("/api/users");
+  const err = h("div", { class: "err" });
+  const msg = h("div", { class: "muted" });
+  const act = async (fn) => { err.textContent = ""; try { await fn(); boot(); } catch (e) { err.textContent = e.message; } };
+  const rows = users.map((u) => h("tr", {},
+    h("td", {}, u.display_name), h("td", {}, ltr(u.username)),
+    h("td", {}, u.roles.map((r) => ROLES[r] || r).join("، ")),
+    h("td", {}, u.is_active ? (u.must_change_pin ? h("span", { class: "pill incomplete" }, "بانتظار تغيير الرقم") : h("span", { class: "pill ok" }, "نشط")) : h("span", { class: "pill bad" }, "موقوف")),
+    h("td", {}, canEdit && u.id !== me.id ? [
+      h("button", { class: "secondary", onclick: () => {
+        const pin = prompt(`رقم سري مؤقت جديد لـ ${u.display_name} (6–12 رقماً):`);
+        if (pin) act(() => api(`/api/users/${u.id}/reset-pin`, { pin }));
+      } }, "رقم سري جديد"), " ",
+      u.is_active
+        ? h("button", { class: "secondary", onclick: () => confirm(`إيقاف ${u.display_name}؟`) && act(() => api(`/api/users/${u.id}/disable`, {})) }, "إيقاف")
+        : h("button", { class: "secondary", onclick: () => act(() => api(`/api/users/${u.id}/enable`, {})) }, "تفعيل"),
+    ] : ""),
+  ));
+  const card = h("div", { class: "card" }, h("h2", {}, "المستخدمون"),
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "الاسم"), h("th", {}, "اسم الدخول"), h("th", {}, "الدور"), h("th", {}, "الحالة"), h("th", {}, ""))), h("tbody", {}, rows)));
+  if (canAdd) {
+    const f = { username: h("input", {}), display_name: h("input", {}), pin: h("input", { type: "password", inputmode: "numeric" }),
+      role: h("select", {}, Object.entries(ROLES).map(([k, v]) => h("option", { value: k }, v))) };
+    card.append(h("h2", { style: "margin-top:16px" }, "إضافة مستخدم"),
+      h("div", { class: "row" },
+        h("div", {}, h("label", {}, "الاسم"), f.display_name),
+        h("div", {}, h("label", {}, "اسم الدخول (إنجليزي)"), f.username),
+        h("div", {}, h("label", {}, "رقم سري مؤقت"), f.pin),
+        h("div", {}, h("label", {}, "الدور"), f.role),
+        h("div", {}, h("button", { onclick: () => act(() => api("/api/users", {
+          username: f.username.value, display_name: f.display_name.value, pin: f.pin.value,
+          roles: [f.role.value], scope_account_ids: ROLE_SCOPE[f.role.value] || [],
+        })) }, "إضافة"))),
+      h("p", { class: "muted" }, "يغيّر المستخدم الرقم المؤقت بنفسه عند أول دخول."));
+  }
+  card.append(msg, err);
+  return card;
 }
 
 boot().catch((e) => render(h("div", { class: "card" }, "تعذر التحميل: ", e.message)));

@@ -105,11 +105,11 @@ describe("stages & permissions", () => {
     expect(b.data.secret).toBe(a.data.secret);
   });
 
-  it("admin cannot act before enrolling TOTP", async () => {
+  it("admin works with username + PIN only (TOTP optional)", async () => {
     await api("/api/setup/bootstrap", { body: { setup_code: SETUP_CODE, username: "admin", display_name: "مدير", pin: "482916" } });
     const c = cookieFrom((await login("admin", "482916")).res);
-    expect((await api("/api/auth/me", { cookie: c })).data.user.stage).toBe("totp_setup");
-    expect((await api("/api/users", { cookie: c })).status).toBe(403);
+    expect((await api("/api/auth/me", { cookie: c })).data.user.stage).toBe("full");
+    expect((await api("/api/users", { cookie: c })).status).toBe(200);
   });
 
   it("scoped user sees only their own account", async () => {
