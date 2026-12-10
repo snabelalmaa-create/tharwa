@@ -1,0 +1,29 @@
+{
+  // Sanabel Finance — العامل الرئيسي
+  // ملاحظة: database_id يُملأ بعد إنشاء قاعدة sf-prod. لا توضع أي أسرار هنا؛
+  // الأسرار (SETUP_CODE, PIN_PEPPER, TOTP_KEY) تُضاف عبر: wrangler secret put <NAME>
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sanabel-finance",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sf-prod",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "APP_ENV": "production",
+    "TZ_OFFSET_MINUTES": "180"
+  },
+  "observability": { "enabled": true }
+}
