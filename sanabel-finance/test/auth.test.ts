@@ -97,6 +97,14 @@ describe("stages & permissions", () => {
     expect((await api("/api/accounts/balances", { cookie: c })).status).toBe(403);
   });
 
+  it("re-opening TOTP setup returns the same pending key", async () => {
+    await api("/api/setup/bootstrap", { body: { setup_code: SETUP_CODE, username: "admin", display_name: "مدير", pin: "482916" } });
+    const c = cookieFrom((await login("admin", "482916")).res);
+    const a = await api("/api/auth/totp/setup", { method: "POST", cookie: c });
+    const b = await api("/api/auth/totp/setup", { method: "POST", cookie: c });
+    expect(b.data.secret).toBe(a.data.secret);
+  });
+
   it("admin cannot act before enrolling TOTP", async () => {
     await api("/api/setup/bootstrap", { body: { setup_code: SETUP_CODE, username: "admin", display_name: "مدير", pin: "482916" } });
     const c = cookieFrom((await login("admin", "482916")).res);

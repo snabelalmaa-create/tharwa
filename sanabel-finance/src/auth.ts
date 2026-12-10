@@ -249,9 +249,18 @@ export async function totpSetup(ctx: Ctx): Promise<{ secret: string; otpauth: st
   const user = ctx.user;
   if (!user) throw new AppError(401, "unauthenticated", "يلزم تسجيل الدخول");
   if (user.totpEnabled) throw new AppError(409, "totp_already_enabled", "التحقق الثنائي مفعل مسبقاً");
-  const secret = randomBytes(20);
-  const blob = await encryptSecret(secret, totpKey(ctx.env), `totp:${user.id}`);
-  await ctx.env.DB.prepare("UPDATE users SET totp_secret_enc = ?, totp_enabled = 0 WHERE id = ?").bind(blob, user.id).run();
+  // إن وُجد مفتاح معلّق لم يُفعّل بعد يُعاد نفسه، حتى لا يتعطل المفتاح المضاف في التطبيق عند إعادة فتح الصفحة
+  const row = await ctx.env.DB.prepare("SELECT totp_secret_enc FROM users WHERE id = ?").bind(user.id)
+    .first<{ totp_secret_enc: string | null }>();
+  let secret: Uint8Array;
+  if (row?.totp_secret_enc) {
+    secret = await decryptSecret(row.totp_secret_enc, totpKey(ctx.env), `totp:${user.id}`);
+  } else {
+    secret = randomBytes(20);
+    const blob = await encryptSecret(secret, totpKey(ctx.env), `totp:${user.id}`);
+    await ctx.env.DB.prepare("UPDATE users SET totp_secret_enc = ?, totp_enabled = 0 WHERE id = ? AND totp_enabled = 0")
+      .bind(blob, user.id).run();
+  }
   const b32 = base32Encode(secret);
   const label = encodeURIComponent(`Sanabel Finance:${user.username}`);
   return { secret: b32, otpauth: `otpauth://totp/${label}?secret=${b32}&issuer=Sanabel%20Finance&digits=6&period=30` };
