@@ -16,7 +16,11 @@ npm test          # قاعدة معزولة تُنشأ من الصفر لكل ا
 npm run typecheck
 ```
 
-## النشر (يتطلب حساب Cloudflare وخطة Workers Paid)
+## النشر (يعمل على الخطة المجانية)
+مصمم ليبقى داخل حدود Workers Free: 10ms معالجة لكل طلب، 100,000 طلب يومياً، وقاعدة D1 مجانية
+(5 ملايين قراءة و100,000 كتابة يومياً). المزامنة لاحقاً تستخدم مؤقت Cron واحداً فقط
+(الحد 5 مؤقتات للحساب كله، مشتركة مع برامجك الأخرى). رمز API من Cloudflare مجاني.
+
 1. `npx wrangler d1 create sf-prod` ثم ضع `database_id` في `wrangler.jsonc`.
 2. `npx wrangler d1 migrations apply sf-prod --remote`
 3. الأسرار (لا تُكتب في أي ملف):

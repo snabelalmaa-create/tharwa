@@ -24,7 +24,7 @@ describe("bootstrap", () => {
     await setupAdmin();
     const row = await env.DB.prepare("SELECT pin_hash, pin_iters FROM users").first<{ pin_hash: string; pin_iters: number }>();
     expect(row!.pin_hash).not.toContain("482916");
-    expect(row!.pin_iters).toBe(100000);
+    expect(row!.pin_iters).toBe(10000);
   });
 });
 

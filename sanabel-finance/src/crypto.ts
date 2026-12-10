@@ -47,10 +47,12 @@ async function hmac(hash: "SHA-1" | "SHA-256", key: Uint8Array, data: Uint8Array
 
 /**
  * اشتقاق الرقم السري: HMAC-SHA256(pepper, pin) ثم PBKDF2-SHA256.
- * بيئة Workers تحد PBKDF2 بـ 100,000 دورة؛ والفلفل المحفوظ في Secrets
- * يمنع تخمين الأرقام السرية حتى لو تسربت قاعدة البيانات.
+ * الخطة المجانية تسمح بـ 10ms معالجة لكل طلب، لذا الدورات 10,000 (~2ms).
+ * الحماية الأساسية هي الفلفل السري (Workers Secrets، خارج قاعدة البيانات):
+ * من يحصل على القاعدة وحدها لا يستطيع تخمين أي رقم سري. والتخمين عبر الإنترنت
+ * يوقفه قفل الحساب بعد 5 محاولات. عدد الدورات محفوظ لكل مستخدم ويمكن رفعه لاحقاً.
  */
-export const PIN_ITERATIONS = 100_000;
+export const PIN_ITERATIONS = 10_000;
 
 export async function hashPin(pin: string, pepper: string, saltB64: string, iterations: number): Promise<string> {
   const peppered = await hmac("SHA-256", enc.encode(pepper), enc.encode(pin));
