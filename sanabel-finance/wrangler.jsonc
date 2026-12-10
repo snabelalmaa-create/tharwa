@@ -4,6 +4,7 @@
   // الأسرار (SETUP_CODE, PIN_PEPPER, TOTP_KEY) تُضاف عبر: wrangler secret put <NAME>
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sanabel-finance",
+  "account_id": "9eb2726503d6313f2850944799296da0",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -17,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "sf-prod",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "c89b6bdc-6905-4c3d-9994-882593e28bb0",
       "migrations_dir": "migrations"
     }
   ],
