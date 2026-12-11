@@ -256,6 +256,8 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px;font-w
     <div><label class="f">مدة الفيديو (ثانية)</label>
       <select class="inp" id="sDur"><option value="6">6</option><option value="8" selected>8</option><option value="10">10</option><option value="15">15</option></select></div>
   </div>
+  <label class="f">الموقع (يظهر على كل إعلان)</label>
+  <input class="inp" id="sLoc" placeholder="رجال ألمع - الحبيل - مقابل صراف الراجحي" />
   <label class="f">وسوم ثابتة للوصف</label>
   <input class="inp" id="sTags" placeholder="#سنابل #عروض #تخفيضات" />
   <label class="f">مفتاح OpenAI (لوضع "مشهد AI" فقط)</label>
@@ -271,7 +273,9 @@ const W = 1080, H = 1920;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const LS = 'sanabelStudio.settings.v1';
-const settings = Object.assign({brand:'سنابل', snap:'', tt:'', cur:'ر.س', dur:8, tags:'#سنابل #عروض #تخفيضات #السعودية', key:''}, JSON.parse(localStorage.getItem(LS) || '{}'));
+const DEF = {brand:'سنابل', snap:'@snabel.almaa', tt:'', loc:'رجال ألمع - الحبيل - مقابل صراف الراجحي', cur:'ر.س', dur:8, tags:'#أسواق_سنابل_ألمع #رجال_ألمع #الحبيل #عروض #تخفيضات', key:''};
+const settings = Object.assign({}, DEF, JSON.parse(localStorage.getItem(LS) || '{}'));
+if (!settings.snap) settings.snap = DEF.snap; if (settings.loc == null) settings.loc = DEF.loc;
 const S = {photo:null, cutout:null, scene:null, sceneFor:null, template:'gold', ai:'studio', out:'image', videoBlob:null, videoUrl:null, imageBlob:null};
 
 const toast = (m, ms = 2600) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), ms); };
@@ -646,8 +650,19 @@ function drawFrame(x, time, opts = {}){
     x.fillStyle = scene ? '#ffffff' : T.ctaBg; x.beginPath(); x.roundRect(-cw2 / 2, -50, cw2, 86, 43); x.fill();
     x.fillStyle = scene ? '#111' : T.ctaText; x.textAlign = 'center'; x.fillText(cta, 0, 9);
     x.restore();
-    const handles = [settings.snap && ('👻 ' + settings.snap), settings.tt && ('🎵 ' + settings.tt)].filter(Boolean).join('    ');
-    if (handles) { x.save(); x.globalAlpha = ct * .9; x.direction = 'ltr'; x.textAlign = 'center'; x.font = '700 34px Tajawal'; x.fillStyle = txt; x.fillText(handles, W / 2, 1668); x.restore(); }
+    // footer: snapchat + location (always shown)
+    const handles = [settings.snap && ('👻 ' + settings.snap), settings.tt && ('🎵 ' + settings.tt)].filter(Boolean).join('     ');
+    const loc = settings.loc ? '📍 ' + settings.loc : '';
+    if (handles || loc) {
+      x.save(); x.globalAlpha = ct; x.textAlign = 'center';
+      const fh = (handles ? 58 : 0) + (loc ? 58 : 0) + 24, fy = 1632;
+      x.font = '700 36px Tajawal'; const fw = Math.min(W - 80, Math.max(handles ? x.measureText(handles).width : 0, loc ? (fitFont(x, loc, 700, 36, W - 160), x.measureText(loc).width) : 0) + 80);
+      x.fillStyle = T.light && !scene ? '#ffffffcc' : '#0000007a'; x.beginPath(); x.roundRect(W / 2 - fw / 2, fy, fw, fh, 30); x.fill();
+      let ly = fy + 54;
+      if (handles) { x.direction = 'ltr'; x.font = '800 38px Tajawal'; x.fillStyle = scene ? '#fffc00' : (T.light ? '#2b2320' : '#fffc00'); x.fillText(handles, W / 2, ly); ly += 58; }
+      if (loc) { x.direction = 'rtl'; fitFont(x, loc, 700, 36, W - 160); x.fillStyle = scene || !T.light ? '#fff' : '#2b2320'; x.fillText(loc, W / 2, ly); }
+      x.restore();
+    }
   }
   x.restore();
 }
@@ -772,7 +787,10 @@ function caption(){
     const pct = Math.round((1 - d.after / d.before) * 100);
     lines.push(`🔥 خصم ${pct}% على ${name}!`, `❌ بدلاً من ${fmt(d.before)} ${cur}`, `✅ الآن فقط ${fmt(d.after)} ${cur}`);
   } else lines.push(`✨ ${name}`, `💰 السعر: ${fmt(d.after > 0 ? d.after : d.before)} ${cur}`);
-  lines.push(`⏳ ${d.tag || 'عرض لفترة محدودة'} — اطلبه الآن 🛒`, '', (settings.tags || '').trim());
+  lines.push(`⏳ ${d.tag || 'عرض لفترة محدودة'} — اطلبه الآن 🛒`);
+  if (settings.loc) lines.push(`📍 ${settings.loc}`);
+  if (settings.snap) lines.push(`👻 سناب: ${settings.snap.replace(/^@/, '')}`);
+  lines.push('', (settings.tags || '').trim());
   return lines.join('\n').trim();
 }
 async function copyCaption(silent){ try { await navigator.clipboard.writeText(caption()); if (!silent) toast('تم نسخ الوصف ✅'); return true; } catch { if (!silent) toast('انسخ الوصف يدويًا'); return false; } }
@@ -801,11 +819,11 @@ $('#shareBg').onclick = () => closeSheet('share');
 $('#setBg').onclick = () => closeSheet('set');
 $('#openSettings').onclick = () => {
   $('#sBrand').value = settings.brand; $('#sSnap').value = settings.snap; $('#sTT').value = settings.tt; $('#sCur').value = settings.cur;
-  $('#sDur').value = String(settings.dur); $('#sTags').value = settings.tags; $('#sKey').value = settings.key; openSheet('set');
+  $('#sDur').value = String(settings.dur); $('#sTags').value = settings.tags; $('#sLoc').value = settings.loc; $('#sKey').value = settings.key; openSheet('set');
 };
 $('#saveSettings').onclick = () => {
   const h = v => { v = v.trim(); return v && !v.startsWith('@') ? '@' + v : v; };
-  Object.assign(settings, {brand: $('#sBrand').value.trim() || 'سنابل', snap: h($('#sSnap').value), tt: h($('#sTT').value), cur: $('#sCur').value.trim() || 'ر.س', dur: +$('#sDur').value, tags: $('#sTags').value.trim(), key: $('#sKey').value.trim()});
+  Object.assign(settings, {brand: $('#sBrand').value.trim() || 'سنابل', snap: h($('#sSnap').value), tt: h($('#sTT').value), cur: $('#sCur').value.trim() || 'ر.س', dur: +$('#sDur').value, tags: $('#sTags').value.trim(), loc: $('#sLoc').value.trim(), key: $('#sKey').value.trim()});
   localStorage.setItem(LS, JSON.stringify(settings)); closeSheet('set'); toast('تم الحفظ ✅'); applyBrand(); if (S.photo) buildTemplateStrip(); invalidate(); updateDisc();
 };
 function applyBrand(){ $('#appBrand').textContent = 'استوديو ' + (settings.brand || 'سنابل'); }
