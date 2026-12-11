@@ -188,6 +188,21 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px;font-w
         </select>
       </div>
     </div>
+    <div class="card">
+      <h3>🎙️ التعليق الصوتي بالذكاء الاصطناعي</h3>
+      <div class="switch"><span>تعليق صوتي تلقائي على الفيديو (مثل كاب كات)</span><input type="checkbox" id="vOn" /></div>
+      <div id="vOpts" hidden>
+        <label class="f">الصوت</label>
+        <select class="inp" id="vVoice"></select>
+        <label class="f">نص التعليق — كل سطر يُقال مع الجزء الخاص فيه من الإعلان</label>
+        <textarea class="inp" id="vScript" rows="6" style="line-height:1.8;resize:vertical"></textarea>
+        <div class="row mt">
+          <button class="btn sec" id="vReset" style="padding:12px;font-size:15px">🔄 نص تلقائي</button>
+          <button class="btn sec" id="vPlay" style="padding:12px;font-size:15px">▶️ استمع</button>
+        </div>
+        <p class="hint">التطبيق يكتب النص من بيانات المنتج تلقائيًا (وتقدر تعدّله)، ويسجّله بصوت سعودي، ويركّبه على الفيديو بالتوقيت الصحيح: الترحيب مع الشعار، الاسم مع المنتج، السعر مع ظهور السعر… وطول الفيديو يتعدّل لحاله على حسب الكلام. يحتاج مفتاح OpenAI من الإعدادات.</p>
+      </div>
+    </div>
   </section>
 
   <!-- 3. RESULT -->
@@ -273,7 +288,7 @@ const W = 1080, H = 1920;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const LS = 'sanabelStudio.settings.v1';
-const DEF = {brand:'سنابل', snap:'@snabel.almaa', tt:'', loc:'رجال ألمع - الحبيل - مقابل صراف الراجحي', cur:'ر.س', dur:8, tags:'#أسواق_سنابل_ألمع #رجال_ألمع #الحبيل #عروض #تخفيضات', key:''};
+const DEF = {brand:'سنابل', snap:'@snabel.almaa', tt:'', loc:'رجال ألمع - الحبيل - مقابل صراف الراجحي', voiceOn:false, voice:'ash', cur:'ر.س', dur:8, tags:'#أسواق_سنابل_ألمع #رجال_ألمع #الحبيل #عروض #تخفيضات', key:''};
 const settings = Object.assign({}, DEF, JSON.parse(localStorage.getItem(LS) || '{}'));
 if (!settings.snap) settings.snap = DEF.snap; if (settings.loc == null) settings.loc = DEF.loc;
 const S = {photo:null, cutout:null, scene:null, sceneFor:null, template:'noir', ai:'studio', out:'image', videoBlob:null, videoUrl:null, imageBlob:null};
@@ -332,7 +347,7 @@ function downscale(src, max){
 function setPhoto(c){
   S.photo = downscale(c, 1800); S.cutout = null; S.scene = null; S.sceneFor = null;
   $('#thumb').src = S.photo.toDataURL('image/jpeg', .8);
-  go('sDetails'); buildTemplateStrip();
+  go('sDetails'); buildTemplateStrip(); refreshScript(true);
 }
 
 /* =========================== AI: background removal (on-device) =========================== */
@@ -934,7 +949,7 @@ function buildTemplateStrip(){
       const el = document.createElement('div'); el.className = 'tpl' + (k === S.template ? ' on' : ''); el.dataset.k = k;
       const c = document.createElement('canvas'); c.width = 270; c.height = 480; el.append(c, T.name);
       const x = c.getContext('2d'); x.scale(.25, .25); drawFrame(x, STATIC_T, {template: k, ai: 'studio', product: S.photo ? (S.cutout || roundedPhoto(downscale(S.photo, 600))) : null});
-      el.onclick = () => { S.template = k; $$('.tpl').forEach(t => t.classList.toggle('on', t.dataset.k === k)); invalidate(); };
+      el.onclick = () => { S.template = k; $$('.tpl').forEach(t => t.classList.toggle('on', t.dataset.k === k)); refreshScript(); invalidate(); };
       box.append(el);
     });
   });
@@ -949,7 +964,7 @@ function updateDisc(){
     else { p.className = 'disc-pill bad'; p.textContent = 'السعر بعد يجب أن يكون أقل من السعر قبل'; }
   } else p.hidden = true;
 }
-['#pBefore', '#pAfter', '#pName', '#pTag'].forEach(s => $(s).addEventListener('input', () => { updateDisc(); invalidate(); }));
+['#pBefore', '#pAfter', '#pName', '#pTag'].forEach(s => $(s).addEventListener('input', () => { updateDisc(); refreshScript(); invalidate(); }));
 $$('#aiMode button').forEach(b => b.onclick = () => {
   S.ai = b.dataset.v; $$('#aiMode button').forEach(o => o.classList.toggle('on', o === b));
   $('#sceneOpts').hidden = S.ai !== 'scene';
@@ -968,9 +983,73 @@ async function generate(){
     if (S.ai === 'scene') await makeScene(); else await makeCutout();
   } catch { return; }
   await fontsReady; await logoReady;
-  buildTemplateStrip(); invalidate(); S.out = 'image'; setOut('image'); go('sResult');
+  buildTemplateStrip(); invalidate(); setOut(settings.voiceOn ? 'video' : 'image'); go('sResult');
   saveToGallery();
 }
+
+/* =========================== AI voice-over (synced to the animation) =========================== */
+const VOICES = {ash: 'رجل — حماسي', onyx: 'رجل — فخم وعميق', verse: 'رجل — شبابي', coral: 'امرأة — دافئة', nova: 'امرأة — حيوية'};
+const V = {edited: false, cache: new Map(), plan: null};
+let AC = null;
+function actx(){ if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; }
+const isLux = () => !!(ALL_T[S.template] || {}).lux;
+const VOICE_STYLE = lux => 'Voice-over for a Saudi supermarket social-media ad (Snapchat / TikTok). Speak natural Saudi Arabic dialect (Khaleeji / Najdi accent), NOT formal Modern Standard Arabic. '
+  + (lux ? 'Tone: luxurious, calm, deep and elegant, like a premium perfume commercial; unhurried, confident, with tasteful pauses.'
+         : 'Tone: energetic, warm, smiling and exciting, like a professional radio commercial announcer; upbeat pace.')
+  + ' Pronounce prices and numbers clearly in Arabic.';
+function autoScript(){
+  const d = getData(), L = [], disc = d.before > 0 && d.after > 0 && d.after < d.before;
+  L.push(isLux() ? `${d.tag}… من أسواق سنابل ألمع المركزية` : `يا هلا والله! ${d.tag} من أسواق سنابل ألمع المركزية`);
+  if (d.name) L.push(d.name);
+  if (disc) { L.push(`كان سعره ${fmt(d.before)} ريال`); L.push(`والحين بس ${fmt(d.after)} ريال! يعني خصم ${Math.round((1 - d.after / d.before) * 100)} بالمية`); }
+  else if (d.after > 0 || d.before > 0) L.push(`بسعر ${fmt(d.after > 0 ? d.after : d.before)} ريال بس!`);
+  let end = isLux() ? 'لا يفوتك.' : 'الحقوا عليه قبل لا يخلص!';
+  if (settings.loc) end += ` موقعنا ${settings.loc.replace(/\s*-\s*/g, '، ')}.`;
+  if (settings.snap) end += ' وتابعونا على سناب، سنابل ألمع.';
+  L.push(end); return L.join('\n');
+}
+function refreshScript(force){ if (force) V.edited = false; if (!V.edited) $('#vScript').value = autoScript(); }
+// animation beat (in animation seconds) for each part of the ad
+function beats(){
+  const d = getData(), lux = isLux(), disc = d.before > 0 && d.after > 0 && d.after < d.before;
+  const A = lux ? {intro: 0, name: 2.1, old: 2.7, now: 3.7, cta: 4.9} : {intro: 0, name: 1.2, old: 1.7, now: 2.6, cta: 4.0};
+  return [A.intro, ...(d.name ? [A.name] : []), ...(disc ? [A.old] : []), A.now, A.cta];
+}
+async function tts(text, lux){
+  const key = [settings.voice, lux, text].join('|'); if (V.cache.has(key)) return V.cache.get(key);
+  const res = await fetch('https://api.openai.com/v1/audio/speech', {method: 'POST', headers: {Authorization: 'Bearer ' + settings.key, 'Content-Type': 'application/json'},
+    body: JSON.stringify({model: 'gpt-4o-mini-tts', voice: settings.voice, input: text, instructions: VOICE_STYLE(lux), response_format: 'mp3'})});
+  if (!res.ok) { let m = res.status; try { m = (await res.json()).error.message; } catch {} throw new Error(m); }
+  const buf = await actx().decodeAudioData(await res.arrayBuffer());
+  V.cache.set(key, buf); return buf;
+}
+/* Build a time-warp: every spoken line starts exactly when its part of the ad appears.
+   If a line is longer than the animation gap, the animation slows down to wait for it. */
+async function prepareVoice(){
+  if (!settings.key) { toast('التعليق الصوتي يحتاج مفتاح OpenAI من الإعدادات'); openSheet('set'); throw new Error('nokey'); }
+  const lines = $('#vScript').value.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!lines.length) { toast('اكتب نص التعليق الصوتي'); throw new Error('empty'); }
+  const lux = isLux(), B = beats(), clips = [];
+  try {
+    for (let i = 0; i < lines.length; i++) {
+      busy(true, '🎙️ تسجيل التعليق الصوتي…', `الجملة ${i + 1} من ${lines.length}`, i / lines.length);
+      clips.push({text: lines[i], buf: await tts(lines[i], lux), beat: i === lines.length - 1 ? B[B.length - 1] : B[Math.min(i, B.length - 2)]});
+    }
+  } catch (e) { busy(false); toast('تعذّر توليد الصوت: ' + e.message, 5000); throw e; }
+  const LEAD = .35, GAP = .2, knots = [[0, 0]]; let cursor = LEAD;
+  clips.forEach((c, i) => {
+    const [lr, la] = knots[knots.length - 1];
+    if (i > 0 && c.beat > la) { const r = Math.max(cursor, lr + (c.beat - la)); knots.push([r, c.beat]); c.start = r; }
+    else c.start = i === 0 ? LEAD : cursor;
+    cursor = c.start + c.buf.duration + GAP;
+  });
+  const [lr, la] = knots[knots.length - 1], END_A = 6.4;
+  const total = Math.max(cursor + .8, lr + (END_A - la) + .4);
+  const map = r => { for (let k = 1; k < knots.length; k++) { const [r1, a1] = knots[k], [r0, a0] = knots[k - 1]; if (r <= r1) return a0 + (a1 - a0) * (r - r0) / Math.max(1e-6, r1 - r0); } return la + (r - lr); };
+  busy(false);
+  return V.plan = {clips, total, map, key: lines.join('\n') + settings.voice + lux};
+}
+function playPlan(plan){ const ac = actx(), t0 = ac.currentTime + .05; plan.clips.forEach(c => { const s = ac.createBufferSource(); s.buffer = c.buf; s.connect(ac.destination); s.start(t0 + c.start); }); return t0; }
 
 /* =========================== preview / output =========================== */
 let raf = 0, pvStart = 0;
@@ -980,8 +1059,8 @@ function startPreview(){
   c.hidden = false; $('#pvVideo').hidden = true; $('#pvVideo').pause();
   if (S.out === 'image') { drawFrame(x, STATIC_T); $('#pvBadge').textContent = '🖼️ صورة 1080×1920'; return; }
   $('#pvBadge').textContent = '🎬 معاينة الفيديو'; pvStart = performance.now();
-  const dur = +settings.dur;
-  const loop = now => { const t = ((now - pvStart) / 1000) % (dur + .6); drawFrame(x, Math.min(t, dur)); raf = requestAnimationFrame(loop); };
+  const plan = settings.voiceOn && V.plan, dur = plan ? plan.total : +settings.dur;
+  const loop = now => { const t = ((now - pvStart) / 1000) % (dur + .6), tc = Math.min(t, dur); drawFrame(x, plan ? plan.map(tc) : tc); raf = requestAnimationFrame(loop); };
   raf = requestAnimationFrame(loop);
 }
 function stopPreview(){ cancelAnimationFrame(raf); }
@@ -994,27 +1073,32 @@ async function getImageBlob(){
   const c = document.createElement('canvas'); c.width = W; c.height = H; drawFrame(c.getContext('2d'), STATIC_T);
   S.imageBlob = await new Promise(r => c.toBlob(r, 'image/jpeg', .95)); return S.imageBlob;
 }
-function pickMime(){
-  const opts = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+function pickMime(audio){
+  const opts = audio ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,opus', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
   return opts.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
 }
 async function getVideoBlob(){
   if (S.videoBlob) return S.videoBlob;
-  const mime = pickMime(); if (!mime) { toast('جهازك لا يدعم تسجيل الفيديو — استخدم الصورة'); throw new Error('no recorder'); }
+  const plan = settings.voiceOn ? await prepareVoice() : null;
+  const mime = pickMime(!!plan); if (!mime) { toast('جهازك لا يدعم تسجيل الفيديو — استخدم الصورة'); throw new Error('no recorder'); }
   stopPreview();
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
-  const dur = +settings.dur, fps = 30;
+  const dur = plan ? plan.total : +settings.dur, fps = 30;
   drawFrame(x, 0);
-  const stream = c.captureStream(fps), rec = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 12_000_000});
+  let stream = c.captureStream(fps), ac = null, dest = null;
+  if (plan) { ac = actx(); await ac.resume(); dest = ac.createMediaStreamDestination(); stream = new MediaStream([...stream.getVideoTracks(), ...dest.stream.getAudioTracks()]); }
+  const rec = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 160_000});
   const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
   busy(true, '🎬 جاري المونتاج…', 'لا تغلق الشاشة حتى ينتهي التسجيل', 0);
   const done = new Promise(r => rec.onstop = r);
   rec.start(250);
-  const t0 = performance.now();
+  const t0 = plan ? ac.currentTime + .05 : performance.now() / 1000;
+  if (plan) plan.clips.forEach(cl => { const sN = ac.createBufferSource(); sN.buffer = cl.buf; sN.connect(dest); sN.start(t0 + cl.start); });
   await new Promise(res => {
     const step = () => {
-      const t = (performance.now() - t0) / 1000;
-      drawFrame(x, Math.min(t, dur)); busy(true, '🎬 جاري المونتاج…', 'لا تغلق الشاشة حتى ينتهي التسجيل', t / dur);
+      const t = Math.max(0, (plan ? ac.currentTime : performance.now() / 1000) - t0);
+      drawFrame(x, plan ? plan.map(Math.min(t, dur)) : Math.min(t, dur)); busy(true, '🎬 جاري المونتاج…', 'لا تغلق الشاشة حتى ينتهي التسجيل', t / dur);
       if (t >= dur + .15) return res();
       requestAnimationFrame(step);
     };
@@ -1025,8 +1109,10 @@ async function getVideoBlob(){
   return S.videoBlob;
 }
 async function showVideo(){
+  if (settings.voiceOn) actx();
   try { const b = await getVideoBlob(); if (S.videoUrl) URL.revokeObjectURL(S.videoUrl); S.videoUrl = URL.createObjectURL(b);
-    const v = $('#pvVideo'); v.src = S.videoUrl; v.hidden = false; $('#pv').hidden = true; v.play().catch(() => {}); $('#pvBadge').textContent = '✅ الفيديو جاهز'; renderDock('sResult');
+    const v = $('#pvVideo'); v.src = S.videoUrl; v.hidden = false; $('#pv').hidden = true; v.muted = !settings.voiceOn; v.controls = !!settings.voiceOn;
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); $('#pvBadge').textContent = '✅ الفيديو جاهز'; renderDock('sResult');
   } catch { busy(false); }
 }
 async function currentFile(){
@@ -1051,6 +1137,7 @@ function caption(){
 }
 async function copyCaption(silent){ try { await navigator.clipboard.writeText(caption()); if (!silent) toast('تم نسخ الوصف ✅'); return true; } catch { if (!silent) toast('انسخ الوصف يدويًا'); return false; } }
 async function share(target){
+  if (settings.voiceOn) actx();
   let file; try { file = await currentFile(); } catch { return; }
   await copyCaption(true);
   const data = {files: [file], text: caption()};
@@ -1118,11 +1205,22 @@ async function loadGallery(){
     im.onclick = async () => {
       const p = new Image(); p.src = it.photo; await p.decode(); const c = document.createElement('canvas'); c.width = p.width; c.height = p.height; c.getContext('2d').drawImage(p, 0, 0);
       setPhoto(c); $('#pName').value = it.data.name || ''; $('#pBefore').value = it.data.before > 0 ? it.data.before : ''; $('#pAfter').value = it.data.after > 0 ? it.data.after : ''; $('#pTag').value = it.data.tag || '';
-      S.template = it.template; buildTemplateStrip(); updateDisc();
+      S.template = it.template; buildTemplateStrip(); updateDisc(); refreshScript(true);
     };
     g.append(im);
   });
 }
+
+/* =========================== voice UI =========================== */
+$('#vVoice').innerHTML = Object.entries(VOICES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+const saveS = () => localStorage.setItem(LS, JSON.stringify(settings));
+function syncVoiceUI(){ $('#vOn').checked = !!settings.voiceOn; $('#vOpts').hidden = !settings.voiceOn; $('#vVoice').value = settings.voice; }
+$('#vOn').onchange = e => { settings.voiceOn = e.target.checked; saveS(); syncVoiceUI(); refreshScript(); invalidate(); if (settings.voiceOn && !settings.key) toast('أضف مفتاح OpenAI من الإعدادات لتفعيل الصوت', 3500); };
+$('#vVoice').onchange = e => { settings.voice = e.target.value; saveS(); invalidate(); };
+$('#vScript').oninput = () => { V.edited = true; invalidate(); };
+$('#vReset').onclick = () => { refreshScript(true); invalidate(); };
+$('#vPlay').onclick = async () => { actx(); try { const plan = await prepareVoice(); playPlan(plan); toast('🔊 جاري التشغيل', 2000); } catch {} };
+syncVoiceUI();
 
 /* =========================== boot =========================== */
 $$('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
