@@ -140,6 +140,7 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px;font-w
       <button class="btn" id="startCam">📷 صوّر المنتج الآن</button>
       <button class="btn sec mt" id="pickFile">🖼️ اختر صورة من الجهاز</button>
       <input type="file" id="fileInput" accept="image/*" hidden />
+      <button class="back" id="homeImport" style="margin-top:12px;font-size:13.5px">📷 موظف جديد؟ استورد إعدادات المحل من باركود</button>
     </div>
     <div class="card">
       <h3>🗂️ آخر الإعلانات</h3>
@@ -257,6 +258,31 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px;font-w
   </div>
 </div>
 
+
+<!-- QR export sheet -->
+<div class="sheet-bg" id="qrBg"></div>
+<div class="sheet" id="qrSheet">
+  <div class="grab"></div>
+  <h3 style="margin:0 0 6px">📤 نقل الإعدادات لجوال الموظف</h3>
+  <p class="hint" style="margin:0 0 6px">في جوال الموظف: افتح التطبيق ← ⚙️ ← "📷 استيراد إعدادات من باركود" ووجّه الكاميرا على الباركود.</p>
+  <div class="switch"><span>تضمين المفاتيح (Claude / OpenAI / Azure)</span><input type="checkbox" id="qrKeys" checked /></div>
+  <label class="f">رقم سري يقفل الإعدادات في جوال الموظف (اختياري، 4 أرقام أو أكثر)</label>
+  <input class="inp" id="qrPin" inputmode="numeric" maxlength="8" placeholder="مثال: 2580" dir="ltr" style="text-align:center;letter-spacing:6px" />
+  <button class="btn mt" id="qrMake">إنشاء الباركود</button>
+  <div id="qrOut" style="text-align:center;margin-top:14px" hidden>
+    <img id="qrImg" alt="QR" style="width:100%;max-width:330px;background:#fff;border-radius:16px;padding:10px;image-rendering:pixelated" />
+    <p class="hint">⚠️ الباركود فيه مفاتيحك — اعرضه للموظف فقط ولا ترسله في القروبات.</p>
+  </div>
+</div>
+
+<!-- QR scanner -->
+<div id="scan" style="position:fixed;inset:0;background:#000;z-index:66;display:none;flex-direction:column">
+  <video id="scanVideo" playsinline autoplay muted style="flex:1;width:100%;object-fit:cover;min-height:0"></video>
+  <div class="cam-guide"><div></div></div>
+  <div class="cam-tip">وجّه الكاميرا على باركود الإعدادات</div>
+  <div class="cam-bar"><button class="cam-side" id="scanClose">✕</button></div>
+</div>
+
 <!-- Camera -->
 <div id="cam">
   <video id="camVideo" playsinline autoplay muted></video>
@@ -321,6 +347,12 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px;font-w
     <div><label class="f">المنطقة</label><input class="inp" id="sAzReg" dir="ltr" placeholder="uaenorth" /></div>
   </div>
   <p class="hint">المفاتيح تُحفظ على هذا الجهاز فقط وتُرسل مباشرة للخدمة. وضع "استوديو" يعمل بدونها بالكامل ومجانًا.</p>
+  <div class="card" style="background:var(--card2);margin-top:18px">
+    <h3>👥 جوال الموظف</h3>
+    <button class="btn sec" id="qrExport" style="padding:12px;font-size:15px">📤 نقل الإعدادات لجوال موظف (باركود)</button>
+    <button class="btn sec mt" id="qrImport" style="padding:12px;font-size:15px">📷 استيراد إعدادات من باركود</button>
+    <button class="btn sec mt" id="lockBtn" style="padding:12px;font-size:15px">🔒 قفل الإعدادات في هذا الجوال</button>
+  </div>
   <button class="btn mt" id="saveSettings">حفظ</button>
 </div>
 
@@ -1221,13 +1253,14 @@ function openSheet(n){ $('#' + n + 'Bg').classList.add('on'); $('#' + n + 'Sheet
 function closeSheet(n){ $('#' + n + 'Bg').classList.remove('on'); $('#' + n + 'Sheet').classList.remove('on'); }
 $('#shareBg').onclick = () => closeSheet('share');
 $('#setBg').onclick = () => closeSheet('set');
-$('#openSettings').onclick = () => {
+$('#openSettings').onclick = async () => {
+  if (settings.pinHash && !unlocked) { if (!(await askPin())) return; unlocked = true; }
   $('#sBrand').value = settings.brand; $('#sSnap').value = settings.snap; $('#sTT').value = settings.tt; $('#sCur').value = settings.cur;
   $('#sDur').value = String(settings.dur); $('#sTags').value = settings.tags; $('#sLoc').value = settings.loc; $('#sKey').value = settings.key; $('#sClaudeKey').value = settings.claudeKey; $('#sTts').value = settings.tts; $('#sAzKey').value = settings.azKey; $('#sAzReg').value = settings.azReg; openSheet('set');
 };
 $('#saveSettings').onclick = () => {
   const h = v => { v = v.trim(); return v && !v.startsWith('@') ? '@' + v : v; };
-  Object.assign(settings, {brand: $('#sBrand').value.trim() || 'سنابل', snap: h($('#sSnap').value), tt: h($('#sTT').value), cur: $('#sCur').value.trim() || 'ر.س', dur: +$('#sDur').value, tags: $('#sTags').value.trim(), loc: $('#sLoc').value.trim(), key: $('#sKey').value.trim(), claudeKey: $('#sClaudeKey').value.trim(), tts: $('#sTts').value, azKey: $('#sAzKey').value.trim(), azReg: $('#sAzReg').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'uaenorth'});
+  Object.assign(settings, {pinHash: settings.pinHash, brand: $('#sBrand').value.trim() || 'سنابل', snap: h($('#sSnap').value), tt: h($('#sTT').value), cur: $('#sCur').value.trim() || 'ر.س', dur: +$('#sDur').value, tags: $('#sTags').value.trim(), loc: $('#sLoc').value.trim(), key: $('#sKey').value.trim(), claudeKey: $('#sClaudeKey').value.trim(), tts: $('#sTts').value, azKey: $('#sAzKey').value.trim(), azReg: $('#sAzReg').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'uaenorth'});
   syncVoiceUI();
   localStorage.setItem(LS, JSON.stringify(settings)); closeSheet('set'); toast('تم الحفظ ✅'); applyBrand(); if (S.photo) buildTemplateStrip(); invalidate(); updateDisc();
 };
@@ -1435,6 +1468,92 @@ $('#vScript').oninput = () => { V.edited = true; invalidate(); };
 $('#vReset').onclick = () => { refreshScript(true); invalidate(); };
 $('#vPlay').onclick = async () => { actx(); try { const plan = await prepareVoice(); playPlan(plan); toast('🔊 جاري التشغيل', 2000); } catch {} };
 syncVoiceUI();
+
+/* =========================== staff phone: QR settings transfer + PIN lock =========================== */
+const loadScript = src => new Promise((ok, bad) => { if ([...document.scripts].some(sc => sc.src === src)) return ok(); const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => bad(new Error('تعذّر التحميل')); document.head.append(sc); });
+const QR_GEN = 'https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js', QR_SCAN = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+const b64e = str => btoa(String.fromCharCode(...new TextEncoder().encode(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/-/g, '+').replace(/_/g, '/')), ch => ch.charCodeAt(0)));
+const bytesB64 = u => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64Bytes = b => Uint8Array.from(atob(b.replace(/-/g, '+').replace(/_/g, '/')), ch => ch.charCodeAt(0));
+async function pack(str){ // deflate when the browser supports it ("z" prefix), smaller QR = easier scan
+  if (!window.CompressionStream) return b64e(str);
+  const buf = await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+  return 'z' + bytesB64(new Uint8Array(buf));
+}
+async function unpack(b){
+  if (b[0] !== 'z') return b64d(b);
+  if (!window.DecompressionStream) throw new Error('old');
+  return await new Response(new Blob([b64Bytes(b.slice(1))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+}
+async function sha(t){ const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sanabel|' + t)); return [...new Uint8Array(h)].map(v => v.toString(16).padStart(2, '0')).join(''); }
+const SHARE_KEYS = ['brand', 'snap', 'tt', 'loc', 'cur', 'dur', 'tags', 'voiceOn', 'voice', 'tts', 'azReg', 'azVoice'], SECRET_KEYS = ['claudeKey', 'key', 'azKey'];
+let unlocked = false;
+function lockUI(){ $('#openSettings').textContent = settings.pinHash ? '🔒' : '⚙️'; $('#lockBtn').textContent = settings.pinHash ? '🔓 إلغاء قفل الإعدادات' : '🔒 قفل الإعدادات في هذا الجوال'; }
+async function askPin(msg){ const v = prompt(msg || 'أدخل الرقم السري'); if (v == null) return false; if (await sha(v.trim()) === settings.pinHash) return true; toast('الرقم السري غير صحيح'); return false; }
+
+$('#qrExport').onclick = () => { closeSheet('set'); $('#qrOut').hidden = true; $('#qrPin').value = ''; openSheet('qr'); };
+$('#qrBg').onclick = () => closeSheet('qr');
+$('#qrMake').onclick = async () => {
+  const pin = $('#qrPin').value.trim();
+  if (pin && !/^\d{4,8}$/.test(pin)) { toast('الرقم السري 4 إلى 8 أرقام'); return; }
+  const cfg = {}; SHARE_KEYS.forEach(k => { if (settings[k] !== DEF[k] && settings[k] != null) cfg[k] = settings[k]; });
+  if ($('#qrKeys').checked) SECRET_KEYS.forEach(k => { if (settings[k]) cfg[k] = settings[k]; });
+  const payload = {v: 1, s: cfg}; if (pin) payload.pin = await sha(pin);
+  try { await loadScript(QR_GEN); } catch { toast('تحقق من الإنترنت'); return; }
+  const url = location.origin + location.pathname + '#cfg=' + await pack(JSON.stringify(payload));
+  const q = qrcode(0, 'L'); q.addData(url); q.make();
+  $('#qrImg').src = q.createDataURL(8, 2); $('#qrOut').hidden = false;
+};
+async function importConfig(b64){
+  let payload; try { payload = JSON.parse(await unpack(b64)); } catch (e) { toast(e.message === 'old' ? 'حدّث نظام الجوال لاستيراد الباركود' : 'الباركود غير صالح'); return false; }
+  if (!payload || payload.v !== 1 || !payload.s) { toast('الباركود غير صالح'); return false; }
+  if (settings.pinHash && !unlocked) { toast('الإعدادات مقفلة في هذا الجوال'); return false; }
+  if (!confirm(`استيراد إعدادات "${payload.s.brand || settings.brand || 'المتجر'}"؟` + (payload.pin ? '\nسيتم قفل الإعدادات برقم سري.' : ''))) return false;
+  const allowed = [...SHARE_KEYS, ...SECRET_KEYS];
+  Object.entries(payload.s).forEach(([k, v]) => { if (allowed.includes(k)) settings[k] = v; });
+  if (payload.pin) { settings.pinHash = payload.pin; unlocked = false; }
+  saveS(); applyBrand(); syncVoiceUI(); lockUI(); closeSheet('set');
+  if (S.photo) buildTemplateStrip(); invalidate(); refreshScript();
+  toast('تم استيراد إعدادات المحل ✅', 3500); return true;
+}
+// opened from a phone-camera scan: ...#cfg=...
+function checkHash(){ const m = location.hash.match(/cfg=([\w-]+)/); if (m) { history.replaceState(null, '', location.pathname); setTimeout(() => importConfig(m[1]), 400); } }
+let scanStream = null, scanRaf = 0;
+function stopScan(){ cancelAnimationFrame(scanRaf); scanStream?.getTracks().forEach(t => t.stop()); scanStream = null; $('#scan').style.display = 'none'; }
+$('#scanClose').onclick = stopScan;
+$('#qrImport').onclick = async () => {
+  if (settings.pinHash && !unlocked) { toast('الإعدادات مقفلة في هذا الجوال'); return; }
+  const detector = 'BarcodeDetector' in window ? new BarcodeDetector({formats: ['qr_code']}) : null;
+  if (!detector) { try { await loadScript(QR_SCAN); } catch { toast('تحقق من الإنترنت'); return; } }
+  try { scanStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}, audio: false}); }
+  catch { toast('تعذّر فتح الكاميرا'); return; }
+  closeSheet('set'); const v = $('#scanVideo'); v.srcObject = scanStream; $('#scan').style.display = 'flex';
+  const c = document.createElement('canvas'), x = c.getContext('2d', {willReadFrequently: true});
+  const tick = async () => {
+    if (!scanStream) return;
+    if (v.videoWidth) {
+      let text = null;
+      if (detector) { const r = await detector.detect(v).catch(() => []); text = r[0]?.rawValue || null; }
+      else { const sc = Math.min(1, 1280 / v.videoWidth); c.width = v.videoWidth * sc; c.height = v.videoHeight * sc; x.drawImage(v, 0, 0, c.width, c.height);
+        const r = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height); text = r?.data || null; }
+      const m = text && text.match(/cfg=([\w-]+)/);
+      if (m) { stopScan(); importConfig(m[1]); return; }
+    }
+    scanRaf = requestAnimationFrame(tick);
+  };
+  scanRaf = requestAnimationFrame(tick);
+};
+$('#lockBtn').onclick = async () => {
+  if (settings.pinHash) { if (!(await askPin('أدخل الرقم السري لإلغاء القفل'))) return; delete settings.pinHash; saveS(); lockUI(); toast('تم إلغاء القفل 🔓'); return; }
+  const a = prompt('اختر رقم سري (4 إلى 8 أرقام)'); if (a == null) return;
+  if (!/^\d{4,8}$/.test(a.trim())) { toast('الرقم السري 4 إلى 8 أرقام'); return; }
+  if (prompt('أعد كتابة الرقم السري') !== a) { toast('الرقمين غير متطابقين'); return; }
+  settings.pinHash = await sha(a.trim()); saveS(); unlocked = false; lockUI(); closeSheet('set'); toast('تم قفل الإعدادات 🔒 — الموظف يقدر يصوّر وينشر بس', 3500);
+};
+lockUI(); checkHash(); window.addEventListener('hashchange', checkHash);
+
+$('#homeImport').onclick = () => $('#qrImport').click();
 
 /* =========================== boot =========================== */
 $$('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
