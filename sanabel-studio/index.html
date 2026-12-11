@@ -94,7 +94,7 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px;font-w
 #busySub{color:var(--muted);margin-top:8px;font-size:14px;line-height:1.7}
 .bar{height:8px;border-radius:9px;background:#ffffff12;margin:18px auto 0;width:240px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold2),var(--gold));transition:width .2s}
-#toast{position:fixed;left:50%;bottom:calc(var(--safe-b) + 100px);transform:translateX(-50%) translateY(20px);background:#1f2738;border:1px solid var(--line);padding:12px 18px;border-radius:14px;font-weight:700;opacity:0;transition:.3s;z-index:80;max-width:90%;text-align:center}
+#toast{pointer-events:none;position:fixed;left:50%;bottom:calc(var(--safe-b) + 100px);transform:translateX(-50%) translateY(20px);background:#1f2738;border:1px solid var(--line);padding:12px 18px;border-radius:14px;font-weight:700;opacity:0;transition:.3s;z-index:80;max-width:90%;text-align:center}
 #toast.on{opacity:1;transform:translateX(-50%)}
 .dock{position:fixed;bottom:0;left:0;right:0;padding:12px 16px calc(var(--safe-b) + 12px);background:linear-gradient(transparent,var(--bg) 30%);z-index:20}
 .dock .in{max-width:560px;margin:0 auto}
@@ -228,17 +228,40 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px;font-w
       <button data-v="video">🎬 فيديو مونتاج</button>
     </div>
     <div class="tpls mt" id="tpls2"></div>
+    <button class="btn sec mt" id="openEd" style="padding:12px;font-size:15px">🧽 تنظيف صورة المنتج (شيل الأصابع أو أي زيادة)</button>
     <div class="switch"><span class="hint" style="margin:0">إظهار المناطق التي تغطيها أزرار سناب وتيك توك</span><input type="checkbox" id="safeToggle" /></div>
   </section>
 </div>
 
 <div class="dock" id="dock"><div class="in" id="dockIn"></div></div>
 
+
+<!-- Cutout cleaner -->
+<div id="ed" style="position:fixed;inset:0;z-index:65;background:#05070d;display:none;flex-direction:column">
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:calc(var(--safe-t) + 10px) 14px 10px">
+    <button class="icon-btn" id="edCancel">✕</button>
+    <b style="font-size:16px">🧽 تنظيف صورة المنتج</b>
+    <button class="icon-btn" id="edSave" style="background:var(--gold);color:#1a1305;border:0">✓</button>
+  </div>
+  <div id="edWrap" style="flex:1;min-height:0;display:grid;place-items:center;padding:8px;touch-action:none">
+    <canvas id="edCv" style="max-width:100%;max-height:100%;border-radius:14px;background:repeating-conic-gradient(#1c2232 0% 25%,#151a27 0% 50%) 50%/22px 22px;touch-action:none"></canvas>
+  </div>
+  <div style="padding:10px 16px calc(var(--safe-b) + 16px);background:var(--card);border-top:1px solid var(--line)">
+    <p class="hint" style="margin:0 0 10px;text-align:center">مرّر إصبعك على الأصابع أو أي شي زايد عشان تمسحه</p>
+    <div class="seg" id="edMode"><button data-v="erase" class="on">🧽 ممحاة</button><button data-v="restore">🖌️ استرجاع</button></div>
+    <div class="row mt" style="align-items:center;gap:12px">
+      <span class="hint" style="margin:0;flex:0 0 auto">حجم الفرشاة</span>
+      <input type="range" id="edSize" min="8" max="120" value="40" style="flex:1" />
+      <button class="btn sec" id="edUndo" style="flex:0 0 auto;width:auto;padding:10px 14px;font-size:14px">↩️ تراجع</button>
+    </div>
+  </div>
+</div>
+
 <!-- Camera -->
 <div id="cam">
   <video id="camVideo" playsinline autoplay muted></video>
   <div class="cam-guide"><div></div></div>
-  <div class="cam-tip">ضع المنتج داخل الإطار على سطح واضح 💡</div>
+  <div class="cam-tip">ضع المنتج على سطح وابعد يدك عن الصورة ✋</div>
   <div class="cam-bar">
     <button class="cam-side" id="camClose">✕</button>
     <button class="shutter" id="shutter" aria-label="التقاط"></button>
@@ -365,7 +388,7 @@ function downscale(src, max){
   const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c;
 }
 function setPhoto(c){
-  S.photo = downscale(c, 1800); S.cutout = null; S.scene = null; S.sceneFor = null;
+  S.photo = downscale(c, 1800); S.cutout = null; S.scene = null; S.sceneFor = null; S.idBox = null; S.cutBox = null;
   $('#thumb').src = S.photo.toDataURL('image/jpeg', .8);
   go('sDetails'); buildTemplateStrip(); refreshScript(true);
   $('#idStatus').textContent = ''; $('#idAlt').innerHTML = ''; ID.nameTouched = !!$('#pName').value.trim() && ID.nameTouched;
@@ -387,11 +410,13 @@ async function makeCutout(){
     busy(true, '✨ تحسين الإضاءة والألوان…', '', .95);
     const bmp = await createImageBitmap(out);
     let c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0);
-    c = trim(c); S.cutout = enhance(c);
+    const handCut = clipToProduct(c);
+    c = trim(c); S.cutBox = {x: c._ox || 0, y: c._oy || 0, w: c.width, h: c.height}; S.cutout = enhance(c);
+    if (handCut) toast('✋ لاحظت يد في الصورة وشلتها — إذا بقي شي استخدم 🧽 تنظيف', 4500);
   } catch (e) {
     console.warn(e);
     toast('تعذّر عزل الخلفية (تحقق من الإنترنت) — سيتم استخدام الصورة كاملة', 4000);
-    S.cutout = enhance(roundedPhoto(S.photo)); S.cutout._full = true;
+    S.cutout = enhance(roundedPhoto(S.photo)); S.cutout._full = true; S.cutBox = null;
   } finally { busy(false); }
   return S.cutout;
 }
@@ -401,7 +426,7 @@ function trim(c){
   for (let y = 0; y < h; y += 2) for (let i = 0; i < w; i += 2) if (d[(y * w + i) * 4 + 3] > 24) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 < 0) return c;
   const pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w, x1 + pad); y1 = Math.min(h, y1 + pad);
-  const o = document.createElement('canvas'); o.width = x1 - x0; o.height = y1 - y0; o.getContext('2d').drawImage(c, -x0, -y0); return o;
+  const o = document.createElement('canvas'); o.width = x1 - x0; o.height = y1 - y0; o.getContext('2d').drawImage(c, -x0, -y0); o._ox = x0; o._oy = y0; return o;
 }
 function enhance(c){
   const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; const x = o.getContext('2d');
@@ -1002,6 +1027,7 @@ async function generate(){
   if (!(d.after > 0) && !(d.before > 0)) { toast('اكتب السعر أولًا'); $('#pAfter').focus(); return; }
   if (d.before > 0 && d.after > 0 && d.after >= d.before) { toast('السعر بعد يجب أن يكون أقل من السعر قبل'); return; }
   try {
+    if (S.ai !== 'scene' && !S.cutout && ID.promise) { busy(true, '🤖 Claude يحدد المنتج في الصورة…', '', null); await Promise.race([ID.promise, new Promise(r => setTimeout(r, 30000))]); busy(false); }
     if (S.ai === 'scene') await makeScene(); else await makeCutout();
   } catch { return; }
   await fontsReady; await logoReady;
@@ -1252,7 +1278,7 @@ const ID = {busy: false, nameTouched: false};
 const VISION_MODELS = ['gpt-4.1-mini', 'gpt-4o-mini'];
 const ID_PROMPT = `You are an expert product cataloguer for a Saudi supermarket (أسواق سنابل ألمع المركزية).
 Identify the product in the photo precisely by reading its packaging / label. Return ONLY a JSON object:
-{"is_product": true|false, "name_ar": "...", "name_en": "...", "category_ar": "...", "confidence": 0.0-1.0, "alternatives": ["...", "..."]}
+{"is_product": true|false, "name_ar": "...", "name_en": "...", "category_ar": "...", "confidence": 0.0-1.0, "alternatives": ["...", "..."], "hand_present": true|false, "product_box": {"x0": int, "y0": int, "x1": int, "y1": int}}
 Rules for name_ar:
 - Correct Arabic spelling exactly as used in Saudi stores. Use the brand's official Arabic name when it exists (e.g. المراعي، نادك، الصافي، أبو كاس، نستله، فيري، تايد، بيبسي)، otherwise the common Arabic transliteration.
 - Order: product type + brand + variant/flavour + size. Examples: "حليب المراعي كامل الدسم 1 لتر", "أرز أبو كاس بسمتي 5 كجم", "عطر عود ملكي 100 مل".
@@ -1260,15 +1286,18 @@ Rules for name_ar:
 - At most 40 characters, no emojis, no quotes.
 - If the brand is unreadable, describe the product generically (e.g. "عطر عود فاخر") and lower the confidence.
 alternatives: up to 3 other plausible Arabic names (different reading of brand / variant / size).
-category_ar: a short Arabic category such as ألبان، معلبات، منظفات، عطور، مشروبات، حلويات، بهارات، خضار وفواكه، أدوات منزلية.`;
+category_ar: a short Arabic category such as ألبان، معلبات، منظفات، عطور، مشروبات، حلويات، بهارات، خضار وفواكه، أدوات منزلية.
+hand_present: true if any hand, finger or arm is visible touching or holding the product.
+product_box: a tight box around the product ITSELF ONLY, in absolute pixel coordinates of the image you receive (origin top-left; the user message states the image size). Exclude hands, fingers, arms, shelves, other items and shadows.`;
 /* Claude (Anthropic) — preferred engine for reading the label */
 const CLAUDE_SDK = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.20.0/+esm';
 let AnthropicLib = null;
 const ID_SCHEMA = {type: 'object', additionalProperties: false,
-  required: ['is_product', 'name_ar', 'name_en', 'category_ar', 'confidence', 'alternatives'],
+  required: ['is_product', 'name_ar', 'name_en', 'category_ar', 'confidence', 'alternatives', 'hand_present', 'product_box'],
   properties: {is_product: {type: 'boolean'}, name_ar: {type: 'string'}, name_en: {type: 'string'}, category_ar: {type: 'string'},
-    confidence: {type: 'number'}, alternatives: {type: 'array', items: {type: 'string'}}}};
-async function identifyWithClaude(jpegDataUrl){
+    confidence: {type: 'number'}, alternatives: {type: 'array', items: {type: 'string'}}, hand_present: {type: 'boolean'},
+    product_box: {type: 'object', additionalProperties: false, required: ['x0', 'y0', 'x1', 'y1'], properties: {x0: {type: 'integer'}, y0: {type: 'integer'}, x1: {type: 'integer'}, y1: {type: 'integer'}}}}};
+async function identifyWithClaude(jpegDataUrl, w, h){
   AnthropicLib = AnthropicLib || (await import(CLAUDE_SDK)).default;
   const client = new AnthropicLib({apiKey: settings.claudeKey, dangerouslyAllowBrowser: true});
   let res;
@@ -1280,7 +1309,7 @@ async function identifyWithClaude(jpegDataUrl){
       system: ID_PROMPT,
       messages: [{role: 'user', content: [
         {type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpegDataUrl.split(',')[1]}},
-        {type: 'text', text: 'تعرّف على هذا المنتج واكتب اسمه.'}]}],
+        {type: 'text', text: `تعرّف على هذا المنتج واكتب اسمه. مقاس الصورة ${w}×${h} بكسل.`}]}],
     });
   } catch (e) {
     if (e instanceof AnthropicLib.AuthenticationError) throw new Error('مفتاح Claude غير صحيح');
@@ -1295,12 +1324,12 @@ async function identifyWithClaude(jpegDataUrl){
   if (!t) throw new Error('لم يصل رد');
   return JSON.parse(t.text);
 }
-async function identifyWithOpenAI(jpegDataUrl){
+async function identifyWithOpenAI(jpegDataUrl, w, h){
   let err = '';
   for (const model of VISION_MODELS) {
     const res = await fetch('https://api.openai.com/v1/chat/completions', {method: 'POST', headers: {Authorization: 'Bearer ' + settings.key, 'Content-Type': 'application/json'},
       body: JSON.stringify({model, temperature: .2, response_format: {type: 'json_object'}, messages: [{role: 'system', content: ID_PROMPT},
-        {role: 'user', content: [{type: 'text', text: 'تعرّف على هذا المنتج واكتب اسمه.'}, {type: 'image_url', image_url: {url: jpegDataUrl, detail: 'high'}}]}]})});
+        {role: 'user', content: [{type: 'text', text: `تعرّف على هذا المنتج واكتب اسمه. مقاس الصورة ${w}×${h} بكسل.`}, {type: 'image_url', image_url: {url: jpegDataUrl, detail: 'high'}}]}]})});
     const body = await res.json().catch(() => ({}));
     if (res.ok) return JSON.parse(body.choices[0].message.content);
     err = body?.error?.message || res.status;
@@ -1312,16 +1341,33 @@ async function identifyProduct(manual){
   if (!S.photo || ID.busy) return;
   const engine = settings.claudeKey ? 'claude' : settings.key ? 'openai' : null;
   if (!engine) { if (manual) { toast('التعرّف على المنتج يحتاج مفتاح Claude من الإعدادات'); openSheet('set'); } return; }
+  let done; ID.promise = new Promise(r => done = r);
   ID.busy = true; const photo = S.photo, inp = $('#pName');
   $('#idStatus').textContent = engine === 'claude' ? '🤖 Claude يتعرّف على المنتج…' : '🤖 جاري التعرّف على المنتج…';
   inp.classList.add('loading'); $('#idAlt').innerHTML = '';
   try {
-    const img = downscale(photo, 1024).toDataURL('image/jpeg', .85);
-    const j = engine === 'claude' ? await identifyWithClaude(img) : await identifyWithOpenAI(img);
-    if (photo === S.photo) applyId(j, manual);
+    // 1024px keeps the image inside Claude's limits, so the box comes back in these exact pixels
+    const sc = downscale(photo, 1024), img = sc.toDataURL('image/jpeg', .85);
+    const j = engine === 'claude' ? await identifyWithClaude(img, sc.width, sc.height) : await identifyWithOpenAI(img, sc.width, sc.height);
+    if (photo === S.photo) { setIdBox(j, sc.width, sc.height); applyId(j, manual); }
   } catch (e) { $('#idStatus').textContent = '⚠️ تعذّر التعرّف'; if (manual) toast('تعذّر التعرّف على المنتج: ' + e.message, 5000); else console.warn(e); }
-  finally { ID.busy = false; inp.classList.remove('loading'); }
+  finally { ID.busy = false; inp.classList.remove('loading'); done(); }
 }
+function setIdBox(j, sw, sh){
+  const b = j.product_box; S.idBox = null; if (!b) return;
+  let x0 = Math.max(0, Math.min(b.x0, b.x1)), x1 = Math.min(sw, Math.max(b.x0, b.x1)), y0 = Math.max(0, Math.min(b.y0, b.y1)), y1 = Math.min(sh, Math.max(b.y0, b.y1));
+  const area = (x1 - x0) * (y1 - y0) / (sw * sh); if (!(area > .02 && area < .98)) return;
+  const k = S.photo.width / sw; S.idBox = {x0: x0 * k, y0: y0 * k, x1: x1 * k, y1: y1 * k, hand: !!j.hand_present};
+}
+// erase everything outside the product box (hands / fingers sticking out of the product)
+function clipToProduct(c){
+  const b = S.idBox; if (!b || c.width !== S.photo.width) return false;
+  const m = Math.max(c.width, c.height) * .005, x0 = Math.max(0, b.x0 - m), y0 = Math.max(0, b.y0 - m), x1 = Math.min(c.width, b.x1 + m), y1 = Math.min(c.height, b.y1 + m);
+  const x = c.getContext('2d'), before = alphaSum(x, c);
+  x.save(); x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.rect(0, 0, c.width, c.height); x.rect(x0, y0, x1 - x0, y1 - y0); x.fill('evenodd'); x.restore();
+  return b.hand && alphaSum(x, c) < before * .97;
+}
+function alphaSum(x, c){ const d = x.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 3; i < d.length; i += 16) s += d[i]; return s; }
 function applyId(j, manual){
   const clean = v => String(v || '').replace(/["«»]/g, '').trim().slice(0, 40), name = clean(j.name_ar);
   if (!name || j.is_product === false) { $('#idStatus').textContent = '🤔 ما قدرت أحدد المنتج — اكتب الاسم'; return; }
@@ -1335,6 +1381,46 @@ function applyId(j, manual){
 }
 $('#pName').addEventListener('input', e => { if (e.isTrusted) ID.nameTouched = true; });
 $('#idBtn').onclick = () => identifyProduct(true);
+
+/* =========================== cutout cleaner (manual eraser / restore) =========================== */
+const ED = {cv: null, x: null, src: null, undo: [], mode: 'erase', drawing: false, last: null};
+function openEditor(){
+  if (!S.cutout || S.cutout._full || !S.cutBox) { toast('التنظيف متاح بعد عزل المنتج في وضع الاستوديو'); return; }
+  stopPreview();
+  const cv = $('#edCv'), b = S.cutBox; cv.width = S.cutout.width; cv.height = S.cutout.height;
+  const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); x.drawImage(S.cutout, 0, 0);
+  // restore source: the original photo, same crop and same colour treatment as the cutout
+  const crop = document.createElement('canvas'); crop.width = b.w; crop.height = b.h; crop.getContext('2d').drawImage(S.photo, -b.x, -b.y);
+  Object.assign(ED, {cv, x, src: enhance(crop), undo: [], drawing: false, last: null});
+  $('#ed').style.display = 'flex';
+}
+function edPoint(e){ const r = ED.cv.getBoundingClientRect(); return [(e.clientX - r.left) * ED.cv.width / r.width, (e.clientY - r.top) * ED.cv.height / r.height]; }
+function edBrush(){ const r = ED.cv.getBoundingClientRect(); return +$('#edSize').value * ED.cv.width / r.width / 2; }
+function edStroke(a, b){
+  const x = ED.x, rad = edBrush(), dist = Math.hypot(b[0] - a[0], b[1] - a[1]), steps = Math.max(1, Math.ceil(dist / (rad / 3)));
+  for (let i = 0; i <= steps; i++) {
+    const px = a[0] + (b[0] - a[0]) * i / steps, py = a[1] + (b[1] - a[1]) * i / steps;
+    x.save(); x.beginPath(); x.arc(px, py, rad, 0, 7); x.clip();
+    if (ED.mode === 'erase') { x.globalCompositeOperation = 'destination-out'; x.fillStyle = '#000'; x.fillRect(px - rad, py - rad, rad * 2, rad * 2); }
+    else x.drawImage(ED.src, 0, 0);
+    x.restore();
+  }
+}
+$('#edCv').addEventListener('pointerdown', e => { e.preventDefault(); ED.cv.setPointerCapture(e.pointerId);
+  ED.undo.push(ED.x.getImageData(0, 0, ED.cv.width, ED.cv.height)); if (ED.undo.length > 15) ED.undo.shift();
+  ED.drawing = true; ED.last = edPoint(e); edStroke(ED.last, ED.last); });
+$('#edCv').addEventListener('pointermove', e => { if (!ED.drawing) return; e.preventDefault(); const p = edPoint(e); edStroke(ED.last, p); ED.last = p; });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('#edCv').addEventListener(t, () => { ED.drawing = false; }));
+$$('#edMode button').forEach(b => b.onclick = () => { ED.mode = b.dataset.v; $$('#edMode button').forEach(o => o.classList.toggle('on', o === b)); });
+$('#edUndo').onclick = () => { const u = ED.undo.pop(); if (u) ED.x.putImageData(u, 0, 0); };
+$('#edCancel').onclick = () => { $('#ed').style.display = 'none'; startPreview(); };
+$('#edSave').onclick = () => {
+  const c = document.createElement('canvas'); c.width = ED.cv.width; c.height = ED.cv.height; c.getContext('2d').drawImage(ED.cv, 0, 0);
+  const t = trim(c); S.cutout = t; S.cutBox = {x: S.cutBox.x + (t._ox || 0), y: S.cutBox.y + (t._oy || 0), w: t.width, h: t.height};
+  $('#ed').style.display = 'none'; buildTemplateStrip(); invalidate(); startPreview(); toast('تم التنظيف ✅');
+};
+
+$('#openEd').onclick = openEditor;
 
 /* =========================== voice UI =========================== */
 const saveS = () => localStorage.setItem(LS, JSON.stringify(settings));
