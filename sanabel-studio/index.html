@@ -284,7 +284,9 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px;font-w
   <input class="inp" id="sLoc" placeholder="رجال ألمع - الحبيل - مقابل صراف الراجحي" />
   <label class="f">وسوم ثابتة للوصف</label>
   <input class="inp" id="sTags" placeholder="#سنابل #عروض #تخفيضات" />
-  <label class="f">مفتاح OpenAI (التعرّف على المنتج، مشهد AI، صوت OpenAI)</label>
+  <label class="f">مفتاح Claude (التعرّف على المنتج وكتابة اسمه)</label>
+  <input class="inp" id="sClaudeKey" type="password" placeholder="sk-ant-..." dir="ltr" autocomplete="off" />
+  <label class="f">مفتاح OpenAI (مشهد AI، صوت OpenAI)</label>
   <input class="inp" id="sKey" type="password" placeholder="sk-..." dir="ltr" autocomplete="off" />
   <label class="f">مزوّد التعليق الصوتي</label>
   <select class="inp" id="sTts">
@@ -306,7 +308,7 @@ const W = 1080, H = 1920;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const LS = 'sanabelStudio.settings.v1';
-const DEF = {brand:'سنابل', snap:'@snabel.almaa', tt:'', loc:'رجال ألمع - الحبيل - مقابل صراف الراجحي', voiceOn:false, voice:'ash', tts:'openai', azKey:'', azReg:'uaenorth', azVoice:'ar-SA-HamedNeural', cur:'ر.س', dur:8, tags:'#أسواق_سنابل_ألمع #رجال_ألمع #الحبيل #عروض #تخفيضات', key:''};
+const DEF = {brand:'سنابل', snap:'@snabel.almaa', tt:'', loc:'رجال ألمع - الحبيل - مقابل صراف الراجحي', voiceOn:false, voice:'ash', claudeKey:'', tts:'openai', azKey:'', azReg:'uaenorth', azVoice:'ar-SA-HamedNeural', cur:'ر.س', dur:8, tags:'#أسواق_سنابل_ألمع #رجال_ألمع #الحبيل #عروض #تخفيضات', key:''};
 const settings = Object.assign({}, DEF, JSON.parse(localStorage.getItem(LS) || '{}'));
 if (!settings.snap) settings.snap = DEF.snap; if (settings.loc == null) settings.loc = DEF.loc;
 const S = {photo:null, cutout:null, scene:null, sceneFor:null, template:'noir', ai:'studio', out:'image', videoBlob:null, videoUrl:null, imageBlob:null};
@@ -1195,11 +1197,11 @@ $('#shareBg').onclick = () => closeSheet('share');
 $('#setBg').onclick = () => closeSheet('set');
 $('#openSettings').onclick = () => {
   $('#sBrand').value = settings.brand; $('#sSnap').value = settings.snap; $('#sTT').value = settings.tt; $('#sCur').value = settings.cur;
-  $('#sDur').value = String(settings.dur); $('#sTags').value = settings.tags; $('#sLoc').value = settings.loc; $('#sKey').value = settings.key; $('#sTts').value = settings.tts; $('#sAzKey').value = settings.azKey; $('#sAzReg').value = settings.azReg; openSheet('set');
+  $('#sDur').value = String(settings.dur); $('#sTags').value = settings.tags; $('#sLoc').value = settings.loc; $('#sKey').value = settings.key; $('#sClaudeKey').value = settings.claudeKey; $('#sTts').value = settings.tts; $('#sAzKey').value = settings.azKey; $('#sAzReg').value = settings.azReg; openSheet('set');
 };
 $('#saveSettings').onclick = () => {
   const h = v => { v = v.trim(); return v && !v.startsWith('@') ? '@' + v : v; };
-  Object.assign(settings, {brand: $('#sBrand').value.trim() || 'سنابل', snap: h($('#sSnap').value), tt: h($('#sTT').value), cur: $('#sCur').value.trim() || 'ر.س', dur: +$('#sDur').value, tags: $('#sTags').value.trim(), loc: $('#sLoc').value.trim(), key: $('#sKey').value.trim(), tts: $('#sTts').value, azKey: $('#sAzKey').value.trim(), azReg: $('#sAzReg').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'uaenorth'});
+  Object.assign(settings, {brand: $('#sBrand').value.trim() || 'سنابل', snap: h($('#sSnap').value), tt: h($('#sTT').value), cur: $('#sCur').value.trim() || 'ر.س', dur: +$('#sDur').value, tags: $('#sTags').value.trim(), loc: $('#sLoc').value.trim(), key: $('#sKey').value.trim(), claudeKey: $('#sClaudeKey').value.trim(), tts: $('#sTts').value, azKey: $('#sAzKey').value.trim(), azReg: $('#sAzReg').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'uaenorth'});
   syncVoiceUI();
   localStorage.setItem(LS, JSON.stringify(settings)); closeSheet('set'); toast('تم الحفظ ✅'); applyBrand(); if (S.photo) buildTemplateStrip(); invalidate(); updateDisc();
 };
@@ -1259,26 +1261,65 @@ Rules for name_ar:
 - If the brand is unreadable, describe the product generically (e.g. "عطر عود فاخر") and lower the confidence.
 alternatives: up to 3 other plausible Arabic names (different reading of brand / variant / size).
 category_ar: a short Arabic category such as ألبان، معلبات، منظفات، عطور، مشروبات، حلويات، بهارات، خضار وفواكه، أدوات منزلية.`;
+/* Claude (Anthropic) — preferred engine for reading the label */
+const CLAUDE_SDK = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.20.0/+esm';
+let AnthropicLib = null;
+const ID_SCHEMA = {type: 'object', additionalProperties: false,
+  required: ['is_product', 'name_ar', 'name_en', 'category_ar', 'confidence', 'alternatives'],
+  properties: {is_product: {type: 'boolean'}, name_ar: {type: 'string'}, name_en: {type: 'string'}, category_ar: {type: 'string'},
+    confidence: {type: 'number'}, alternatives: {type: 'array', items: {type: 'string'}}}};
+async function identifyWithClaude(jpegDataUrl){
+  AnthropicLib = AnthropicLib || (await import(CLAUDE_SDK)).default;
+  const client = new AnthropicLib({apiKey: settings.claudeKey, dangerouslyAllowBrowser: true});
+  let res;
+  try {
+    res = await client.beta.messages.create({
+      model: 'claude-opus-5-5', max_tokens: 16000,
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      output_config: {effort: 'medium', format: {type: 'json_schema', schema: ID_SCHEMA}},
+      system: ID_PROMPT,
+      messages: [{role: 'user', content: [
+        {type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpegDataUrl.split(',')[1]}},
+        {type: 'text', text: 'تعرّف على هذا المنتج واكتب اسمه.'}]}],
+    });
+  } catch (e) {
+    if (e instanceof AnthropicLib.AuthenticationError) throw new Error('مفتاح Claude غير صحيح');
+    if (e instanceof AnthropicLib.PermissionDeniedError) throw new Error('المفتاح ما عنده صلاحية على هذا النموذج');
+    if (e instanceof AnthropicLib.RateLimitError) throw new Error('ضغط كبير — جرّب بعد دقيقة');
+    if (e instanceof AnthropicLib.APIConnectionError) throw new Error('تعذّر الاتصال بـ Claude');
+    if (e instanceof AnthropicLib.APIError) throw new Error('Claude ' + (e.status || '') + ' ' + (e.message || ''));
+    throw e;
+  }
+  if (res.stop_reason === 'refusal') throw new Error('Claude اعتذر عن هذه الصورة');
+  const t = res.content.find(b => b.type === 'text');
+  if (!t) throw new Error('لم يصل رد');
+  return JSON.parse(t.text);
+}
+async function identifyWithOpenAI(jpegDataUrl){
+  let err = '';
+  for (const model of VISION_MODELS) {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {method: 'POST', headers: {Authorization: 'Bearer ' + settings.key, 'Content-Type': 'application/json'},
+      body: JSON.stringify({model, temperature: .2, response_format: {type: 'json_object'}, messages: [{role: 'system', content: ID_PROMPT},
+        {role: 'user', content: [{type: 'text', text: 'تعرّف على هذا المنتج واكتب اسمه.'}, {type: 'image_url', image_url: {url: jpegDataUrl, detail: 'high'}}]}]})});
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) return JSON.parse(body.choices[0].message.content);
+    err = body?.error?.message || res.status;
+    if (!(res.status === 404 || /model/i.test(String(err)))) break;
+  }
+  throw new Error(err);
+}
 async function identifyProduct(manual){
   if (!S.photo || ID.busy) return;
-  if (!settings.key) { if (manual) { toast('التعرّف على المنتج يحتاج مفتاح OpenAI من الإعدادات'); openSheet('set'); } return; }
+  const engine = settings.claudeKey ? 'claude' : settings.key ? 'openai' : null;
+  if (!engine) { if (manual) { toast('التعرّف على المنتج يحتاج مفتاح Claude من الإعدادات'); openSheet('set'); } return; }
   ID.busy = true; const photo = S.photo, inp = $('#pName');
-  $('#idStatus').textContent = '🤖 جاري التعرّف على المنتج…'; inp.classList.add('loading'); $('#idAlt').innerHTML = '';
+  $('#idStatus').textContent = engine === 'claude' ? '🤖 Claude يتعرّف على المنتج…' : '🤖 جاري التعرّف على المنتج…';
+  inp.classList.add('loading'); $('#idAlt').innerHTML = '';
   try {
     const img = downscale(photo, 1024).toDataURL('image/jpeg', .85);
-    let j = null, err = '';
-    for (const model of VISION_MODELS) {
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {method: 'POST', headers: {Authorization: 'Bearer ' + settings.key, 'Content-Type': 'application/json'},
-        body: JSON.stringify({model, temperature: .2, response_format: {type: 'json_object'}, messages: [{role: 'system', content: ID_PROMPT},
-          {role: 'user', content: [{type: 'text', text: 'تعرّف على هذا المنتج واكتب اسمه.'}, {type: 'image_url', image_url: {url: img, detail: 'high'}}]}]})});
-      const body = await res.json().catch(() => ({}));
-      if (res.ok) { j = JSON.parse(body.choices[0].message.content); break; }
-      err = body?.error?.message || res.status;
-      if (!(res.status === 404 || /model/i.test(String(err)))) break;
-    }
-    if (!j) throw new Error(err);
+    const j = engine === 'claude' ? await identifyWithClaude(img) : await identifyWithOpenAI(img);
     if (photo === S.photo) applyId(j, manual);
-  } catch (e) { $('#idStatus').textContent = '⚠️ تعذّر التعرّف'; if (manual) toast('تعذّر التعرّف على المنتج: ' + e.message, 5000); }
+  } catch (e) { $('#idStatus').textContent = '⚠️ تعذّر التعرّف'; if (manual) toast('تعذّر التعرّف على المنتج: ' + e.message, 5000); else console.warn(e); }
   finally { ID.busy = false; inp.classList.remove('loading'); }
 }
 function applyId(j, manual){
