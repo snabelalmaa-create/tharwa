@@ -20,7 +20,7 @@ export function fmtCell(v: unknown, type: ColType): string {
   return String(v);
 }
 
-function Cell({ row, c }: { row: Record<string, unknown>; c: ReportColumn }) {
+export function Cell({ row, c }: { row: Record<string, unknown>; c: ReportColumn }) {
   const text = fmtCell(row[c.key], c.type);
   if (c.type === 'link' && c.link) {
     const href = c.link.replace(/\{(\w+)\}/g, (_, k) => String(row[k] ?? ''));
@@ -29,7 +29,7 @@ function Cell({ row, c }: { row: Record<string, unknown>; c: ReportColumn }) {
   return <>{text}</>;
 }
 
-const isNum = (t: ColType) => t === 'money' || t === 'number' || t === 'pct' || t === 'date';
+export const isNum = (t: ColType) => t === 'money' || t === 'number' || t === 'pct' || t === 'date';
 
 export function ReportsPage() {
   const [sp, setSp] = useSearchParams();

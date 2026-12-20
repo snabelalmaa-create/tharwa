@@ -14,14 +14,14 @@ export const ACTION_LABELS: Record<string, string> = {
   create: 'إضافة', update: 'تعديل', delete: 'حذف', archive: 'أرشفة', restore: 'استعادة', upload: 'رفع ملف', delete_file: 'حذف ملف', login: 'تسجيل دخول',
   login_failed: 'محاولة دخول فاشلة', setup: 'تهيئة النظام', change_password: 'تغيير كلمة المرور', reset_password: 'إعادة تعيين كلمة المرور', export: 'تصدير',
   approve: 'اعتماد', reject: 'رفض', void: 'إلغاء', pay: 'سداد', reverse: 'قيد عكسي', status: 'تغيير حالة', comment: 'تعليق', complete: 'إنجاز',
-  cancel_charge: 'إلغاء استحقاق', extend: 'تمديد عقد', rent_change: 'تعديل القيمة', move_out: 'إخلاء',
+  cancel_charge: 'إلغاء استحقاق', extend: 'تمديد عقد', rent_change: 'تعديل القيمة', move_out: 'إخلاء', activate: 'تفعيل', deactivate: 'إيقاف',
 };
 
 export const ENTITY_LABELS: Record<string, string> = {
   unit: 'وحدة', floor: 'دور', property: 'مبنى', user: 'مستخدم', role: 'دور صلاحيات', settings: 'الإعدادات', backup: 'نسخ احتياطي',
   tenant: 'مستأجر', contract: 'عقد', receipt: 'سند قبض', cash_account: 'صندوق/حساب بنكي', expense: 'مصروف', expense_payment: 'سند صرف',
   vendor: 'مورد', maintenance: 'طلب صيانة', deposit: 'تأمين', account: 'حساب محاسبي', journal_entry: 'قيد يومية', governance: 'سجل حوكمة',
-  report: 'تقرير', audit: 'سجل التدقيق',
+  report: 'تقرير', audit: 'سجل التدقيق', tenant_account: 'حساب بوابة المستأجر',
 };
 
 export function fmtValue(key: string, v: unknown): string {

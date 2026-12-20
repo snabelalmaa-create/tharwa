@@ -156,6 +156,7 @@ export function TenantDetailPage() {
         </dl>
         {t.notes && <p style={{ marginTop: '.8rem', whiteSpace: 'pre-wrap' }} className="muted">{t.notes}</p>}
       </Card>
+      <TenantPortalCard tenantId={t.id} archived={!!t.is_archived} mobile={t.mobile} />
       <div className="tabs" style={{ marginTop: '1rem' }}>
         <button className={tab === 'contracts' ? 'active' : ''} onClick={() => setTab('contracts')}>العقود والوحدات ({data.contracts.length})</button>
         {can('collections.view') && <button className={tab === 'receipts' ? 'active' : ''} onClick={() => setTab('receipts')}>سجل التحصيل ({data.receipts.length})</button>}
@@ -220,5 +221,68 @@ export function TenantDetailPage() {
       {confirm === 'restore' && <Confirm title="استعادة المستأجر" message="سيعود للظهور في القوائم." onClose={() => setConfirm(null)} onConfirm={async () => { await api.post(`/tenants/${t.id}/restore`); reload(); }} />}
       {confirm === 'delete' && <Confirm danger title="حذف المستأجر" message="الحذف نهائي ومتاح فقط لعدم وجود أي عقود أو عمليات مالية." confirmLabel="حذف" onClose={() => setConfirm(null)} onConfirm={async () => { await api.del(`/tenants/${t.id}`); toast('تم الحذف'); nav('/tenants'); }} />}
     </>
+  );
+}
+
+/** حساب بوابة المستأجر: إنشاء بكلمة مرور مؤقتة تظهر مرة واحدة، وإعادة تعيين، وإيقاف/تفعيل. */
+function TenantPortalCard({ tenantId, archived, mobile }: { tenantId: string; archived: boolean; mobile?: string | null }) {
+  const { can } = useApp();
+  const toast = useToast();
+  const { data, reload } = useFetch<{ account: null | { username: string; is_active: boolean; must_change_password: boolean; last_login_at: string | null; created_at: string; locked: boolean } }>(`/tenants/${tenantId}/portal`);
+  const [creating, setCreating] = useState(false);
+  const [username, setUsername] = useState(mobile ?? '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const [secret, setSecret] = useState<null | { username: string; temp_password: string }>(null);
+  const [confirm, setConfirm] = useState<null | 'reset' | 'disable'>(null);
+  const editable = can('tenants.update');
+  if (!data) return null;
+  const a = data.account;
+  const portalUrl = `${location.origin}/portal`;
+  return (
+    <Card title={<span className="row"><Icon name="key" size={16} />بوابة المستأجر</span>} className="portal-card"
+      actions={editable && (a ? <>
+        <Button icon="restore" onClick={() => setConfirm('reset')}>كلمة مرور مؤقتة جديدة</Button>
+        {a.is_active ? <Button variant="ghost" onClick={() => setConfirm('disable')}>إيقاف الحساب</Button>
+          : <Button onClick={async () => { try { await api.post(`/tenants/${tenantId}/portal/status`, { active: true }); toast('تم تفعيل الحساب'); reload(); } catch (e: any) { toast(e.message, 'error'); } }}>تفعيل الحساب</Button>}
+      </> : !archived && <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>إنشاء حساب دخول</Button>)}>
+      {!a ? <p className="muted small">لا يوجد حساب للبوابة. بعد إنشائه يستطيع المستأجر عرض عقوده ودفعاته وسنداته ورفع طلبات الصيانة من <span className="num ltr">{portalUrl}</span>.</p> : (
+        <dl className="details">
+          <div><dt>اسم المستخدم</dt><dd className="num ltr">{a.username}</dd></div>
+          <div><dt>الحالة</dt><dd>{!a.is_active ? <span className="badge c-slate">موقوف</span> : a.locked ? <span className="badge c-red">مقفل مؤقتاً</span> : a.must_change_password ? <span className="badge c-yellow">بانتظار تغيير كلمة المرور المؤقتة</span> : <span className="badge c-green">مفعل</span>}</dd></div>
+          <div><dt>آخر دخول</dt><dd className="num">{a.last_login_at ? fmtDateTime(a.last_login_at) : '—'}</dd></div>
+          <div><dt>رابط البوابة</dt><dd className="num ltr">{portalUrl}</dd></div>
+        </dl>
+      )}
+      {creating && (
+        <Modal title="إنشاء حساب بوابة المستأجر" onClose={() => setCreating(false)} footer={<>
+          <Button variant="primary" loading={busy} onClick={async () => {
+            setBusy(true); setErr(null);
+            try { const r = await api.post(`/tenants/${tenantId}/portal`, { username: username.trim() }); setSecret(r); setCreating(false); reload(); }
+            catch (e) { setErr(e); } finally { setBusy(false); }
+          }}>إنشاء</Button>
+          <Button onClick={() => setCreating(false)}>إلغاء</Button>
+        </>}>
+          <ErrorBox error={err} />
+          <Field label="اسم المستخدم" hint="حروف إنجليزية وأرقام، ويمكن استخدام رقم الجوال"><input className="input ltr" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus /></Field>
+          <p className="small muted">ستُنشأ كلمة مرور مؤقتة تظهر مرة واحدة فقط، ويُلزم المستأجر بتغييرها عند أول دخول.</p>
+        </Modal>
+      )}
+      {secret && (
+        <Modal title="بيانات الدخول المؤقتة" onClose={() => setSecret(null)} footer={<Button variant="primary" onClick={() => setSecret(null)}>تم التسليم</Button>}>
+          <div className="alert alert-info">سلّم هذه البيانات للمستأجر الآن. لن تظهر كلمة المرور مرة أخرى ولا تُحفظ في النظام إلا مشفرة.</div>
+          <dl className="details">
+            <div><dt>الرابط</dt><dd className="num ltr">{portalUrl}</dd></div>
+            <div><dt>اسم المستخدم</dt><dd className="num ltr">{secret.username}</dd></div>
+            <div><dt>كلمة المرور المؤقتة</dt><dd className="num ltr secret-text">{secret.temp_password}</dd></div>
+          </dl>
+          <Button icon="file" onClick={() => navigator.clipboard?.writeText(`${portalUrl}\n${secret.username}\n${secret.temp_password}`).then(() => toast('تم النسخ'), () => toast('تعذر النسخ', 'error'))}>نسخ</Button>
+        </Modal>
+      )}
+      {confirm === 'reset' && <Confirm title="كلمة مرور مؤقتة جديدة" message="ستُلغى كلمة المرور الحالية وتُنهى جلسات المستأجر المفتوحة." onClose={() => setConfirm(null)}
+        onConfirm={async () => { const r = await api.post(`/tenants/${tenantId}/portal/reset`); setSecret(r); reload(); }} />}
+      {confirm === 'disable' && <Confirm danger title="إيقاف حساب البوابة" message="لن يتمكن المستأجر من الدخول، وتُنهى جلساته المفتوحة. يمكن إعادة التفعيل لاحقاً." confirmLabel="إيقاف" onClose={() => setConfirm(null)}
+        onConfirm={async () => { await api.post(`/tenants/${tenantId}/portal/status`, { active: false }); toast('تم إيقاف الحساب'); reload(); }} />}
+    </Card>
   );
 }

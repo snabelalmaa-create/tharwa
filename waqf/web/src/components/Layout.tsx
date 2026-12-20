@@ -43,6 +43,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const items: { group?: string; to: string; label: string; icon: string; show: boolean; end?: boolean; badge?: number }[] = [
     { to: '/', label: 'لوحة التحكم', icon: 'home', show: can('dashboard.view'), end: true },
     { to: '/notifications', label: 'التنبيهات', icon: 'bell', show: true, badge: unread },
+    { to: '/assistant', label: 'المساعد الذكي', icon: 'sparkle', show: can('assistant.view') },
     { group: 'العقار', to: '/building', label: 'نظرة المبنى', icon: 'building', show: can('building.view'), end: true },
     { to: '/apartments', label: 'الشقق السكنية', icon: 'apartment', show: can('units.view') },
     { to: '/shops', label: 'المحلات التجارية', icon: 'shop', show: can('units.view') },
@@ -61,6 +62,7 @@ export function Layout({ children }: { children: ReactNode }) {
     { group: 'الإدارة', to: '/users', label: 'المستخدمون', icon: 'shield', show: can('users.view') },
     { to: '/roles', label: 'الأدوار والصلاحيات', icon: 'key', show: can('users.view') },
     { to: '/audit', label: 'سجل التدقيق', icon: 'log', show: can('audit.view') },
+    { to: '/integrations', label: 'التكاملات', icon: 'plug', show: can('settings.view') },
     { to: '/settings', label: 'الإعدادات', icon: 'settings', show: true },
   ];
   let lastGroup = '';

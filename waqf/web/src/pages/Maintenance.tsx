@@ -146,7 +146,7 @@ export function MaintenancePage() {
             <thead><tr><th>الرقم</th><th>العنوان</th><th>الوحدة</th><th>التصنيف</th><th>الأولوية</th><th>البلاغ</th><th>المسؤول / المورد</th><th>الحالة</th></tr></thead>
             <tbody>{list.map((m) => (
               <tr key={m.id} className="clickable" onClick={() => nav('/maintenance/' + m.id)}>
-                <td className="num"><b>{m.request_number}</b></td><td>{m.title}</td><td className="num">{m.unit_number ?? <span className="muted">عام</span>}</td>
+                <td className="num"><b>{m.request_number}</b></td><td>{m.title}{m.source === 'portal' && <span className="badge c-purple" style={{ marginInlineStart: 6 }}>من بوابة المستأجر</span>}</td><td className="num">{m.unit_number ?? <span className="muted">عام</span>}</td>
                 <td>{MAINT_CATEGORIES[m.category as keyof typeof MAINT_CATEGORIES]}</td><td><PriorityBadge p={m.priority} /></td>
                 <td className="num">{m.reported_on}</td><td className="small">{[m.assigned_name, m.vendor_name].filter(Boolean).join(' · ') || '—'}</td><td><MaintStatusBadge s={m.status} /></td>
               </tr>))}</tbody>
@@ -175,7 +175,7 @@ export function MaintenanceDetailPage() {
   return (
     <>
       <PageHeader back={<Link to="/maintenance" className="back-link"><Icon name="back" size={14} />طلبات الصيانة</Link>}
-        title={<span className="row">طلب <span className="num">{m.request_number}</span><MaintStatusBadge s={m.status} /><PriorityBadge p={m.priority} /></span>} subtitle={m.title}
+        title={<span className="row">طلب <span className="num">{m.request_number}</span><MaintStatusBadge s={m.status} /><PriorityBadge p={m.priority} />{m.source === 'portal' && <span className="badge c-purple">من بوابة المستأجر</span>}</span>} subtitle={m.title}
         actions={<>
           {can('maintenance.update') && data.transitions.filter((t: string) => canClose || !['completed', 'cancelled'].includes(t)).map((t: string) => (
             <Button key={t} variant={t === 'completed' ? 'primary' : t === 'cancelled' ? 'ghost' : 'default'} onClick={() => setModal({ status: t })}>{{ in_progress: 'بدء التنفيذ', on_hold: 'تعليق', completed: 'إنجاز', cancelled: 'إلغاء', open: 'إعادة فتح' }[t]}</Button>

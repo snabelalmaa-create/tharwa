@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import '@fontsource/ibm-plex-sans-arabic/400.css';
 import '@fontsource/ibm-plex-sans-arabic/500.css';
 import '@fontsource/ibm-plex-sans-arabic/600.css';
@@ -29,6 +29,9 @@ import { GovernanceDetailPage, GovernancePage } from './pages/Governance';
 import { NotificationsPage } from './pages/Notifications';
 import { MaintenancePage, MaintenanceDetailPage } from './pages/Maintenance';
 import { DepositVoucherPage } from './pages/Deposits';
+import { AssistantPage } from './pages/Assistant';
+import { IntegrationsPage } from './pages/Integrations';
+import { PortalApp } from './pages/Portal';
 
 function Guard({ perm, children }: { perm: string; children: React.ReactNode }) {
   const { can } = useApp();
@@ -38,6 +41,9 @@ function Guard({ perm, children }: { perm: string; children: React.ReactNode }) 
 
 function Root() {
   const { me, loading, can } = useApp();
+  const loc = useLocation();
+  // بوابة المستأجر: تطبيق مستقل بجلسته الخاصة، لا يعتمد على جلسة الإدارة
+  if (loc.pathname === '/portal' || loc.pathname.startsWith('/portal/')) return <Routes><Route path="/portal/*" element={<PortalApp />} /></Routes>;
   if (loading) return <Loading />;
   if (!me) {
     return (
@@ -85,6 +91,8 @@ function Root() {
         <Route path="/reports" element={<Guard perm="reports.view"><ReportsPage /></Guard>} />
         <Route path="/governance" element={<Guard perm="governance.view"><GovernancePage /></Guard>} />
         <Route path="/governance/:id" element={<Guard perm="governance.view"><GovernanceDetailPage /></Guard>} />
+        <Route path="/assistant" element={<Guard perm="assistant.view"><AssistantPage /></Guard>} />
+        <Route path="/integrations" element={<IntegrationsPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/account/password" element={<ChangePasswordPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

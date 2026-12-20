@@ -64,7 +64,7 @@ function reportTool(key: string, label: string, description: string, props: Reco
       for (const k of ['from', 'to', 'date']) if (q[k] && !isValidDate(q[k])) delete q[k];
       const r = await runReport(c, key, q);
       return {
-        tool: key, title: r.title, link: `/reports?key=${key}`, summary: r.summary ?? [], columns: r.columns,
+        tool: key, title: r.title, link: `/reports?r=${key}${Object.entries(r.params).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('')}`, summary: r.summary ?? [], columns: r.columns,
         rows: r.rows.slice(0, UI_ROWS), total_rows: r.rows.length, totals: r.totals, notes: r.notes, params: r.params,
       };
     },

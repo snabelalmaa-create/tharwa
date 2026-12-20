@@ -173,11 +173,15 @@ data.get('/receipts/:id', async (c) => {
      WHERE r.id = ? AND r.tenant_id = ?`,
   ).bind(c.req.param('id'), tid).first<any>();
   if (!r) throw notFound('السند');
-  const [al, st] = await db.batch([
-    db.prepare('SELECT a.amount_halalas, ch.seq, ch.due_date, ch.period_start, ch.period_end FROM receipt_allocations a JOIN charges ch ON ch.id = a.charge_id WHERE a.receipt_id = ? ORDER BY ch.due_date').bind(r.id),
+  const [al, st, rem] = await db.batch([
+    db.prepare('SELECT a.amount_halalas, ch.seq, ch.due_date, ch.period_start, ch.period_end, ch.amount_halalas AS charge_amount FROM receipt_allocations a JOIN charges ch ON ch.id = a.charge_id WHERE a.receipt_id = ? ORDER BY ch.due_date').bind(r.id),
     db.prepare("SELECT value FROM settings WHERE key = 'waqf_name'"),
+    db.prepare("SELECT COALESCE(SUM(ch.amount_halalas - ch.paid_halalas), 0) AS remaining FROM v_charges ch JOIN receipts r ON r.contract_id = ch.contract_id WHERE r.id = ? AND ch.status = 'open'").bind(r.id),
   ]);
-  return c.json({ receipt: { ...r, amount_words: amountInWords(r.amount_halalas) }, allocations: al.results, waqf_name: (st.results[0] as any)?.value ?? null });
+  return c.json({
+    receipt: { ...r, amount_words: amountInWords(r.amount_halalas) }, allocations: al.results, waqf_name: (st.results[0] as any)?.value ?? null,
+    contract_remaining_halalas: (rem.results[0] as any)?.remaining ?? 0,
+  });
 });
 
 /** وحدات العقود السارية للمستأجر – الوحيدة التي يمكنه رفع طلبات صيانة لها. */
