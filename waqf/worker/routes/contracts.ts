@@ -115,10 +115,10 @@ contracts.get('/', requirePerm('contracts.view'), async (c) => {
   if (q.unit_id) { where.push('k.unit_id = ?'); args.push(q.unit_id); }
   if (q.tenant_id) { where.push('k.tenant_id = ?'); args.push(q.tenant_id); }
   if (q.type === 'residential' || q.type === 'commercial') { where.push('k.contract_type = ?'); args.push(q.type); }
-  if (q.q) { where.push('(k.contract_number LIKE ? OR k.ejar_number LIKE ? OR t.name LIKE ? OR u.unit_number LIKE ?)'); const s = `%${q.q}%`; args.push(s, s, s, s); }
+  if (q.q) { where.push('(k.contract_number LIKE ? OR k.ejar_number LIKE ? OR t.name LIKE ? OR t.company_name LIKE ? OR u.unit_number LIKE ?)'); const s = `%${q.q}%`; args.push(s, s, s, s, s); }
   const { results } = await c.env.DB.prepare(
     `SELECT k.id, k.contract_number, k.ejar_number, k.ejar_status, k.contract_type, k.start_date, k.end_date, k.status, k.annual_rent_halalas, k.payment_frequency,
-       k.unit_id, u.unit_number, u.unit_type, k.tenant_id, t.name AS tenant_name,
+       k.unit_id, u.unit_number, u.unit_type, k.tenant_id, COALESCE(t.company_name, t.name) AS tenant_name,
        COALESCE(SUM(CASE WHEN ch.status = 'open' THEN ch.amount_halalas END), 0) AS total_halalas,
        COALESCE(SUM(CASE WHEN ch.status = 'open' THEN ch.paid_halalas END), 0) AS paid_halalas,
        COALESCE(SUM(CASE WHEN ch.status = 'open' AND date(ch.due_date, '+' || k.grace_days || ' days') < ?1 THEN ch.amount_halalas - ch.paid_halalas END), 0) AS overdue_halalas
@@ -406,7 +406,7 @@ charges.get('/', requirePerm('collections.view'), async (c) => {
   if (q.tenant_id) { where.push('k.tenant_id = ?'); args.push(q.tenant_id); }
   if (q.type === 'apartment' || q.type === 'shop') { where.push('u.unit_type = ?'); args.push(q.type); }
   const { results } = await c.env.DB.prepare(
-    `SELECT v.*, k.contract_number, k.grace_days, k.tenant_id, t.name AS tenant_name, t.mobile AS tenant_mobile, u.unit_number, u.unit_type
+    `SELECT v.*, k.contract_number, k.grace_days, k.tenant_id, COALESCE(t.company_name, t.name) AS tenant_name, t.mobile AS tenant_mobile, u.unit_number, u.unit_type
      FROM v_charges v JOIN contracts k ON k.id = v.contract_id JOIN tenants t ON t.id = k.tenant_id JOIN units u ON u.id = k.unit_id
      WHERE ${where.join(' AND ')} ORDER BY v.due_date, u.unit_number LIMIT 5000`,
   ).bind(...args).all<any>();

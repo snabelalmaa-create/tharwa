@@ -1,4 +1,11 @@
+import { sarToHalalas } from '../../shared/money';
 export { formatSAR, sarToHalalas, halalasToInput } from '../../shared/money';
+
+/** تحويل آمن لحقول الإدخال: يعيد null للفارغ أو غير الصالح بدلاً من رمي خطأ. */
+export function parseSAR(input: string): number | null {
+  if (!input || !input.trim()) return null;
+  try { return sarToHalalas(input); } catch { return null; }
+}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 

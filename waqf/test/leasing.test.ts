@@ -264,3 +264,22 @@ describe('المؤشرات', () => {
     expect(sum.expiring.find((x: any) => x.id === k.id)?.days_left).toBe(20);
   });
 });
+
+describe('إعدادات الإيجار', () => {
+  it('تعديل مدة التنبيه ينعكس على الوحدات ويُسجل، ويُرفض لغير المخول وللقيم الخاطئة', async () => {
+    expect((await admin.get('/api/settings/leasing')).data.expiry_warning_days).toBe(90);
+    expect((await admin.put('/api/settings/leasing', { expiry_warning_days: 3 })).status).toBe(400);
+    // عقد ينتهي بعد ~100 يوم: غير قريب الانتهاء عند 90، وقريب عند 120
+    const start = addDays(addMonths(today, -12), 101);
+    const k = await newContract({ start_date: start });
+    const flags = async () => (await admin.get('/api/units/' + k.unit_id)).data.unit.flags as string[];
+    expect(await flags()).not.toContain('expiring');
+    expect((await admin.put('/api/settings/leasing', { expiry_warning_days: 120 })).status).toBe(200);
+    expect(await flags()).toContain('expiring');
+    const { client: viewer } = await userClient(admin, 'viewer_set', 'role_viewer');
+    expect((await viewer.put('/api/settings/leasing', { expiry_warning_days: 60 })).status).toBe(403);
+    const audit = await DB().prepare("SELECT COUNT(*) AS n FROM audit_log WHERE entity = 'settings' AND entity_id = 'leasing'").first<{ n: number }>();
+    expect(audit!.n).toBe(1);
+    await admin.put('/api/settings/leasing', { expiry_warning_days: 90 });
+  });
+});

@@ -35,8 +35,11 @@ export function Layout({ children }: { children: ReactNode }) {
     { to: '/apartments', label: 'الشقق السكنية', icon: 'apartment', show: can('units.view') },
     { to: '/shops', label: 'المحلات التجارية', icon: 'shop', show: can('units.view') },
     { to: '/building/manage', label: 'المبنى والأدوار', icon: 'layers', show: can('building.view') },
-    { group: 'الإدارة', to: '/users', label: 'المستخدمون', icon: 'users', show: can('users.view') },
-    { to: '/roles', label: 'الأدوار والصلاحيات', icon: 'shield', show: can('users.view') },
+    { group: 'الإيجار', to: '/tenants', label: 'المستأجرون', icon: 'users', show: can('tenants.view') },
+    { to: '/contracts', label: 'العقود', icon: 'file', show: can('contracts.view') },
+    { to: '/collections', label: 'التحصيل وسندات القبض', icon: 'wallet', show: can('collections.view') },
+    { group: 'الإدارة', to: '/users', label: 'المستخدمون', icon: 'shield', show: can('users.view') },
+    { to: '/roles', label: 'الأدوار والصلاحيات', icon: 'key', show: can('users.view') },
     { to: '/audit', label: 'سجل التدقيق', icon: 'log', show: can('audit.view') },
     { to: '/settings', label: 'الإعدادات', icon: 'settings', show: true },
   ];

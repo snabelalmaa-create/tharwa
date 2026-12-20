@@ -74,12 +74,12 @@ dashboard.get('/summary', requirePerm('dashboard.view'), async (c) => {
       WHERE r.voided_at IS NULL AND r.paid_on BETWEEN ? AND ?${pid ? ' AND u.property_id = ?' : ''} GROUP BY u.unit_type`).bind(yFrom, yTo, ...(pid ? [pid] : [])),
     db.prepare(`SELECT substr(r.paid_on, 1, 4) AS y, SUM(r.amount_halalas) AS v FROM receipts r JOIN units u ON u.id = r.unit_id
       WHERE r.voided_at IS NULL${uf} GROUP BY y ORDER BY y DESC LIMIT 6`).bind(...ua),
-    db.prepare(`SELECT k.id, k.contract_number, k.end_date, t.name AS tenant_name, u.unit_number, u.unit_type FROM contracts k
+    db.prepare(`SELECT k.id, k.contract_number, k.end_date, COALESCE(t.company_name, t.name) AS tenant_name, u.unit_number, u.unit_type FROM contracts k
       JOIN tenants t ON t.id = k.tenant_id JOIN units u ON u.id = k.unit_id
       WHERE k.status = 'active' AND k.start_date <= ?1 AND k.end_date <= date(?1, '+' || ?2 || ' days')${uf}
         AND NOT EXISTS (SELECT 1 FROM contracts n WHERE n.unit_id = k.unit_id AND n.status = 'active' AND n.start_date > k.end_date)
       ORDER BY k.end_date LIMIT 50`).bind(today, ctx.warnDays, ...ua),
-    db.prepare(`SELECT t.id, t.name, SUM(ch.amount_halalas - ch.paid_halalas) AS overdue FROM v_charges ch
+    db.prepare(`SELECT t.id, COALESCE(t.company_name, t.name) AS name, SUM(ch.amount_halalas - ch.paid_halalas) AS overdue FROM v_charges ch
       JOIN contracts k ON k.id = ch.contract_id JOIN tenants t ON t.id = k.tenant_id JOIN units u ON u.id = k.unit_id
       WHERE ch.status = 'open' AND date(ch.due_date, '+' || k.grace_days || ' days') < ?1 AND ch.amount_halalas > ch.paid_halalas${uf}
       GROUP BY t.id ORDER BY overdue DESC LIMIT 10`).bind(today, ...ua),

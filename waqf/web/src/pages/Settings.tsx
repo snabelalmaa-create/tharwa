@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { applyBranding, useApp } from '../app-context';
 import { useTheme, BrandLogo } from '../components/Layout';
-import { Button, Card, ErrorBox, Field, PageHeader, Segmented, useToast } from '../components/ui';
+import { Button, Card, Empty, ErrorBox, Field, Modal, PageHeader, Segmented, useToast } from '../components/ui';
+import { useFetch } from '../hooks';
 
 export function SettingsPage() {
   const { branding, refreshBranding, can } = useApp();
@@ -81,6 +82,9 @@ export function SettingsPage() {
           </form>
         </Card>
 
+        <LeasingSettings editable={editable} />
+        <AccountsSettings editable={editable} />
+
         {can('backup.export') && (
           <Card title="النسخ الاحتياطي" className="span-all">
             <p>قاعدة البيانات السحابية تحتفظ تلقائياً بسجل استعادة لحظي لآخر 30 يوماً (Cloudflare D1 Time Travel)، ويمكن الاستعادة لأي لحظة خلالها من لوحة Cloudflare أو بالأمر:</p>
@@ -91,5 +95,70 @@ export function SettingsPage() {
         )}
       </div>
     </>
+  );
+}
+
+function LeasingSettings({ editable }: { editable: boolean }) {
+  const toast = useToast();
+  const { data } = useFetch<{ expiry_warning_days: number }>('/settings/leasing');
+  const [days, setDays] = useState('');
+  const [err, setErr] = useState<unknown>(null);
+  useEffect(() => { if (data) setDays(String(data.expiry_warning_days)); }, [data]);
+  return (
+    <Card title="تنبيهات العقود">
+      <form onSubmit={async (e) => { e.preventDefault(); setErr(null); try { await api.put('/settings/leasing', { expiry_warning_days: Number(days) }); toast('تم الحفظ'); } catch (er) { setErr(er); } }}>
+        <ErrorBox error={err} />
+        <Field label="التنبيه قبل انتهاء العقد (أيام)" hint="تظهر الوحدة باللون الأصفر خلال هذه المدة. لوحة التحكم تصنف العقود حسب 90 / 60 / 30 / 7 أيام.">
+          <input type="number" min={7} max={365} className="ltr" value={days} onChange={(e) => setDays(e.target.value)} disabled={!editable} required />
+        </Field>
+        {editable && <div className="row" style={{ justifyContent: 'flex-end', marginTop: '.8rem' }}><Button type="submit" variant="primary">حفظ</Button></div>}
+      </form>
+    </Card>
+  );
+}
+
+function AccountsSettings({ editable }: { editable: boolean }) {
+  const { data, reload } = useFetch<{ accounts: any[] }>('/cash-accounts');
+  const [edit, setEdit] = useState<any>(null);
+  return (
+    <Card title="الصناديق والحسابات البنكية" actions={editable && <Button icon="plus" onClick={() => setEdit({})}>إضافة</Button>} pad={false}>
+      {!data?.accounts.length ? <div className="card-body"><Empty title="لا توجد حسابات" /></div> : (
+        <table className="table compact">
+          <thead><tr><th>الاسم</th><th>النوع</th><th>البنك / الآيبان</th><th>الحالة</th>{editable && <th />}</tr></thead>
+          <tbody>{data.accounts.map((a) => (
+            <tr key={a.id}><td><b>{a.name}</b></td><td>{a.kind === 'bank' ? 'حساب بنكي' : 'صندوق نقدي'}</td><td className="small">{a.bank_name ?? ''}{a.iban && <div className="num">{a.iban}</div>}</td>
+              <td>{a.is_active ? <span className="badge c-green">مفعّل</span> : <span className="badge c-slate">موقوف</span>}</td>
+              {editable && <td><Button variant="ghost" icon="edit" onClick={() => setEdit(a)}>تعديل</Button></td>}</tr>))}</tbody>
+        </table>
+      )}
+      {edit && <AccountForm a={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
+    </Card>
+  );
+}
+
+function AccountForm({ a, onClose, onSaved }: { a: any; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ name: a.name ?? '', kind: a.kind ?? 'bank', bank_name: a.bank_name ?? '', iban: a.iban ?? '', is_active: a.is_active === undefined ? true : !!a.is_active });
+  const [err, setErr] = useState<unknown>(null);
+  const [fe, setFe] = useState<Record<string, string>>({});
+  return (
+    <Modal title={a.id ? `تعديل ${a.name}` : 'إضافة صندوق أو حساب بنكي'} onClose={onClose} footer={<><Button onClick={onClose}>إلغاء</Button><Button variant="primary" type="submit" form="acc">حفظ</Button></>}>
+      <form id="acc" onSubmit={async (e) => {
+        e.preventDefault(); setErr(null); setFe({});
+        try { if (a.id) await api.put(`/cash-accounts/${a.id}`, f); else await api.post('/cash-accounts', f); toast('تم الحفظ'); onSaved(); }
+        catch (er) { setErr(er); if (er instanceof ApiError && er.details) setFe(er.details); }
+      }}>
+        <ErrorBox error={err} />
+        <div className="form-grid cols-1">
+          <Field label="النوع"><Segmented value={f.kind} onChange={(v) => setF({ ...f, kind: v })} options={[{ value: 'bank', label: 'حساب بنكي' }, { value: 'cash', label: 'صندوق نقدي' }]} /></Field>
+          <Field label="الاسم" error={fe.name}><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
+          {f.kind === 'bank' && <>
+            <Field label="اسم البنك" error={fe.bank_name}><input value={f.bank_name} onChange={(e) => setF({ ...f, bank_name: e.target.value })} /></Field>
+            <Field label="رقم الآيبان" error={fe.iban}><input className="ltr" value={f.iban} onChange={(e) => setF({ ...f, iban: e.target.value })} placeholder="SA0000000000000000000000" /></Field>
+          </>}
+          <label className="check"><input type="checkbox" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} />مفعّل للتحصيل</label>
+        </div>
+      </form>
+    </Modal>
   );
 }

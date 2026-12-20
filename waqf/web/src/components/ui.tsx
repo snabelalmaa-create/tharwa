@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
-import { DISPLAY_STATUSES, UNIT_FLAGS, type DisplayStatus, type UnitFlag } from '../../../shared/domain';
+import { CHARGE_STATES, CONTRACT_STATES, DISPLAY_STATUSES, UNIT_FLAGS, type ChargeState, type ContractState, type DisplayStatus, type UnitFlag } from '../../../shared/domain';
 
 export function Card({ title, actions, children, className = '', pad = true }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
   return (
@@ -161,4 +161,18 @@ export function Confirm({ title, message, confirmLabel = 'تأكيد', danger, o
       <p>{message}</p>
     </Modal>
   );
+}
+
+export function ContractStateBadge({ state }: { state: ContractState }) {
+  const s = CONTRACT_STATES[state];
+  return <span className={`badge c-${s.color}`}><span className="dot" />{s.label}</span>;
+}
+export function ChargeStateBadge({ state }: { state: ChargeState }) {
+  const s = CHARGE_STATES[state];
+  return <span className={`badge c-${s.color}`}>{s.label}</span>;
+}
+
+/** حقل مبلغ بالريال يُرجع القيمة بالهللة. */
+export function MoneyInput({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+  return <input inputMode="decimal" className="ltr" value={value} onChange={(e) => onChange(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="0.00" {...rest} />;
 }

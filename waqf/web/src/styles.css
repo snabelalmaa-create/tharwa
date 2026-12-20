@@ -67,6 +67,7 @@ p { margin: .25rem 0; }
 .muted { color: var(--muted); }
 .small { font-size: .85rem; }
 .num { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+td.num, th.num { display: table-cell; unicode-bidi: isolate; direction: ltr; text-align: right; }
 input, select, textarea, button { font: inherit; color: inherit; }
 
 /* ---------------------------------------------------------------- التخطيط */
@@ -337,3 +338,62 @@ dl.details dd { margin: .1rem 0 0; font-weight: 600; word-break: break-word; }
   .uc-rows div { flex-direction: column; gap: 0; }
   .uc-rows b { text-align: start; }
 }
+
+/* ---------- المرحلة الثانية: الإيجار والتحصيل ---------- */
+.form-grid.cols-1 { grid-template-columns: 1fr; }
+.table.compact th, .table.compact td { padding: .45rem .6rem; }
+.table tfoot td { border-top: 2px solid var(--border-strong); background: var(--surface-2); }
+.link-btn { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; font-size: .8rem; }
+.snapshot { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: .5rem; font-size: .72rem; max-height: 240px; overflow: auto; direction: ltr; text-align: left; white-space: pre-wrap; word-break: break-word; }
+.field-hint { line-height: 1.5; }
+
+.receipt-doc { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 1.6rem; max-width: 820px; margin: 0 auto; position: relative; display: grid; gap: 1rem; }
+.receipt-doc.voided::after { content: 'ملغي'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 7rem; font-weight: 800; color: color-mix(in srgb, var(--red) 22%, transparent); transform: rotate(-18deg); pointer-events: none; }
+.receipt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; border-bottom: 2px solid var(--primary); padding-bottom: 1rem; }
+.receipt-head h2 { font-size: 1.15rem; margin: 0; }
+.receipt-title { text-align: left; }
+.receipt-title h1 { margin: 0 0 .2rem; font-size: 1.5rem; color: var(--primary); }
+.receipt-amount { display: flex; align-items: center; justify-content: space-between; background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); border-radius: 10px; padding: .7rem 1rem; }
+.receipt-amount b { font-size: 1.5rem; color: var(--primary); }
+.receipt-body { display: grid; gap: .55rem; margin: 0; }
+.receipt-body > div { display: grid; grid-template-columns: 130px 1fr; gap: .6rem; border-bottom: 1px dashed var(--border); padding-bottom: .45rem; }
+.receipt-body dt { color: var(--muted); font-weight: 600; }
+.receipt-body dd { margin: 0; }
+.receipt-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; margin-top: 1.5rem; }
+.receipt-sign div { display: grid; gap: 2.2rem; text-align: center; color: var(--muted); }
+.receipt-sign i { border-bottom: 1px solid var(--border-strong); }
+.receipt-print-meta { display: none; font-size: .7rem; color: var(--muted); text-align: center; }
+@media (max-width: 560px) { .receipt-head { flex-direction: column; } .receipt-title { text-align: right; } .receipt-body > div { grid-template-columns: 1fr; gap: .1rem; } .receipt-doc { padding: 1rem; } }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  .receipt-doc { border: 0; padding: 0; max-width: none; }
+  .receipt-print-meta { display: block; }
+  .page-head .back-link { display: none; }
+}
+@media print { .receipt-page > .page-head, .receipt-page > .alert { display: none !important; } }
+
+/* ---------- الرسوم البيانية ---------- */
+:root { --series-1: #257de0; --series-2: #f47230; }
+[data-theme='dark'] { --series-1: #338ced; --series-2: #e76624; }
+.chart { position: relative; }
+.chart-head { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-bottom: .4rem; flex-wrap: wrap; }
+.legend { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .82rem; color: var(--text); }
+.legend span, .chart-tip div, .share-legend div { display: inline-flex; align-items: center; gap: .4rem; }
+.legend i, .chart-tip i, .share-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+.chart-plot { position: relative; }
+.chart svg .grid-line { stroke: var(--border); stroke-width: 1; }
+.chart svg .base-line { stroke: var(--border-strong); stroke-width: 1; }
+.chart svg .axis-label { fill: var(--muted); font-size: 11px; font-family: inherit; }
+.chart svg .hover-band { fill: var(--surface-2); }
+.chart svg rect[tabindex]:focus { outline: none; }
+.chart-tip { position: absolute; top: 0; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: .45rem .6rem; font-size: .78rem; box-shadow: var(--shadow); pointer-events: none; white-space: nowrap; display: grid; gap: .2rem; z-index: 2; }
+.share-bar { display: flex; gap: 2px; height: 14px; border-radius: 999px; overflow: hidden; background: var(--surface-2); }
+.share-bar span { height: 100%; }
+.share-legend { display: grid; gap: .45rem; margin-top: .8rem; }
+.share-legend div { display: grid; grid-template-columns: 10px 1fr auto 48px; gap: .5rem; align-items: center; font-size: .88rem; }
+.share-legend .muted { text-align: left; }
+.level-badge { min-width: 64px; justify-content: center; }
+@media (min-width: 1100px) { .stats.stats-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.receipt-doc { overflow: hidden; min-width: 0; }
+.receipt-alloc th { white-space: normal; }
+@media (max-width: 560px) { .receipt-alloc th:nth-child(3), .receipt-alloc td:nth-child(3) { display: none; } }

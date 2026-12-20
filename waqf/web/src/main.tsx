@@ -19,6 +19,9 @@ import { UsersPage } from './pages/Users';
 import { RolesPage } from './pages/Roles';
 import { SettingsPage } from './pages/Settings';
 import { AuditPage } from './pages/Audit';
+import { TenantsPage, TenantDetailPage } from './pages/Tenants';
+import { ContractsPage, NewContractPage, ContractDetailPage } from './pages/Contracts';
+import { CollectionsPage, NewReceiptPage, ReceiptPage } from './pages/Collections';
 
 function Guard({ perm, children }: { perm: string; children: React.ReactNode }) {
   const { can } = useApp();
@@ -48,6 +51,14 @@ function Root() {
         <Route path="/shops" element={<Guard perm="units.view"><UnitsPage type="shop" /></Guard>} />
         <Route path="/units/:id" element={<Guard perm="units.view"><UnitDetailPage /></Guard>} />
         <Route path="/building/manage" element={<Guard perm="building.view"><BuildingSettingsPage /></Guard>} />
+        <Route path="/tenants" element={<Guard perm="tenants.view"><TenantsPage /></Guard>} />
+        <Route path="/tenants/:id" element={<Guard perm="tenants.view"><TenantDetailPage /></Guard>} />
+        <Route path="/contracts" element={<Guard perm="contracts.view"><ContractsPage /></Guard>} />
+        <Route path="/contracts/new" element={<Guard perm="contracts.create"><NewContractPage /></Guard>} />
+        <Route path="/contracts/:id" element={<Guard perm="contracts.view"><ContractDetailPage /></Guard>} />
+        <Route path="/collections" element={<Guard perm="collections.view"><CollectionsPage /></Guard>} />
+        <Route path="/collections/new" element={<Guard perm="collections.create"><NewReceiptPage /></Guard>} />
+        <Route path="/receipts/:id" element={<Guard perm="collections.view"><ReceiptPage /></Guard>} />
         <Route path="/users" element={<Guard perm="users.view"><UsersPage /></Guard>} />
         <Route path="/roles" element={<Guard perm="users.view"><RolesPage /></Guard>} />
         <Route path="/settings" element={<SettingsPage />} />

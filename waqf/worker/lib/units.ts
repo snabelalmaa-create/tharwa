@@ -29,7 +29,7 @@ export async function loadLeasing(db: D1Database, propertyId?: string): Promise<
   const args = propertyId ? [propertyId] : [];
   const [contracts, bal] = await db.batch([
     db.prepare(
-      `SELECT c.id AS contract_id, c.contract_number, c.unit_id, c.tenant_id, t.name AS tenant_name, c.start_date, c.end_date, c.annual_rent_halalas
+      `SELECT c.id AS contract_id, c.contract_number, c.unit_id, c.tenant_id, COALESCE(t.company_name, t.name) AS tenant_name, c.start_date, c.end_date, c.annual_rent_halalas
          FROM contracts c JOIN tenants t ON t.id = c.tenant_id WHERE c.status = 'active' ${pf} ORDER BY c.start_date`,
     ).bind(...args),
     db.prepare(

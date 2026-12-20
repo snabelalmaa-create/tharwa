@@ -36,10 +36,10 @@ receipts.get('/', requirePerm('collections.view'), async (c) => {
   if (q.contract_id) { where.push('r.contract_id = ?'); args.push(q.contract_id); }
   if (q.cash_account_id) { where.push('r.cash_account_id = ?'); args.push(q.cash_account_id); }
   if (q.voided !== '1') where.push('r.voided_at IS NULL');
-  if (q.q) { where.push('(r.receipt_number LIKE ? OR r.reference LIKE ? OR t.name LIKE ?)'); const s = `%${q.q}%`; args.push(s, s, s); }
+  if (q.q) { where.push('(r.receipt_number LIKE ? OR r.reference LIKE ? OR t.name LIKE ? OR t.company_name LIKE ?)'); const s = `%${q.q}%`; args.push(s, s, s, s); }
   const { results } = await c.env.DB.prepare(
     `SELECT r.id, r.receipt_number, r.paid_on, r.amount_halalas, r.method, r.reference, r.voided_at, r.created_at, r.created_by_name,
-       t.name AS tenant_name, k.contract_number, u.unit_number, u.unit_type, a.name AS account_name
+       COALESCE(t.company_name, t.name) AS tenant_name, k.contract_number, u.unit_number, u.unit_type, a.name AS account_name
      FROM receipts r JOIN tenants t ON t.id = r.tenant_id JOIN contracts k ON k.id = r.contract_id JOIN units u ON u.id = r.unit_id JOIN cash_accounts a ON a.id = r.cash_account_id
      WHERE ${where.join(' AND ')} ORDER BY r.paid_on DESC, r.receipt_number DESC LIMIT 5000`,
   ).bind(...args).all();
@@ -51,7 +51,7 @@ receipts.get('/:id', requirePerm('collections.view'), async (c) => {
   const db = c.env.DB;
   const [r, al, files, st] = await db.batch([
     db.prepare(
-      `SELECT r.*, t.name AS tenant_name, t.mobile AS tenant_mobile, t.id_number AS tenant_id_number, k.contract_number, k.ejar_number,
+      `SELECT r.*, COALESCE(t.company_name, t.name) AS tenant_name, t.mobile AS tenant_mobile, COALESCE(t.cr_number, t.id_number) AS tenant_id_number, k.contract_number, k.ejar_number,
          u.unit_number, u.unit_type, p.name AS property_name, a.name AS account_name, a.kind AS account_kind
        FROM receipts r JOIN tenants t ON t.id = r.tenant_id JOIN contracts k ON k.id = r.contract_id JOIN units u ON u.id = r.unit_id
        JOIN properties p ON p.id = k.property_id JOIN cash_accounts a ON a.id = r.cash_account_id WHERE r.id = ?`,

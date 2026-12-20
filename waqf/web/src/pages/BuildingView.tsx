@@ -75,7 +75,9 @@ export function BuildingViewPage() {
         <Stat label="الوحدات المؤجرة" value={s.rented} icon="check" tone="green" />
         <Stat label="الوحدات الشاغرة" value={s.vacant} icon="info" tone="gray" hint={s.reserved ? `${s.reserved} محجوزة` : undefined} />
         <Stat label="نسبة الإشغال" value={<span className="num">{s.occupancy_pct}%</span>} icon="building" hint={s.maintenance ? `${s.maintenance} تحت الصيانة` : undefined} tone="blue" />
-        <Stat label="الإيجار المرجعي السنوي" value={<span className="num" style={{ fontSize: '1.1rem' }}>{formatSAR(s.reference_annual_rent_halalas, false)}</span>} hint="ر.س · القيمة المطلوبة" icon="database" />
+        <Stat label="الدخل السنوي المتعاقد عليه" value={<span className="num" style={{ fontSize: '1.1rem' }}>{formatSAR(s.contracted_annual_rent_halalas, false)}</span>} hint={`ر.س · المرجعي ${formatSAR(s.reference_annual_rent_halalas, false)}`} icon="database" />
+        <Stat label="عقود قريبة الانتهاء" value={s.expiring} icon="calendar" tone="accent" hint={`خلال ${s.warn_days} يوماً`} />
+        <Stat label="المتأخرات" value={<span className="num" style={{ fontSize: '1.1rem', color: s.arrears_halalas ? 'var(--red)' : undefined }}>{formatSAR(s.arrears_halalas, false)}</span>} hint={`ر.س · ${s.overdue_units} وحدة متأخرة`} icon="alert" tone="gray" />
       </div>
 
       {!data.floors.length ? (

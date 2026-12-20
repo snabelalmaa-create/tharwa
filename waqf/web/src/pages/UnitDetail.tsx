@@ -9,6 +9,59 @@ import { ACTION_LABELS, describeChange } from '../labels';
 import { Button, Card, Confirm, Empty, ErrorBox, FlagBadge, Loading, PageHeader, StatusBadge, useToast } from '../components/ui';
 import { UnitForm } from '../components/UnitForm';
 import { Icon } from '../components/Icon';
+import { ContractStateBadge } from '../components/ui';
+import { FREQUENCIES, type Frequency } from '../../../shared/schedule';
+
+/** المستأجر والعقد الحالي والعقود السابقة للوحدة (من قاعدة البيانات). */
+function UnitLeasing({ unit: u }: { unit: any }) {
+  const { can } = useApp();
+  const nav = useNavigate();
+  const list = useFetch<{ contracts: any[] }>(can('contracts.view') ? `/contracts?unit_id=${u.id}` : null);
+  const cur = useFetch<any>(u.contract_id && can('contracts.view') ? `/contracts/${u.contract_id}` : null);
+  const k = cur.data?.contract;
+  const t = cur.data?.totals;
+  const next = cur.data?.charges.find((c: any) => c.status === 'open' && c.outstanding_halalas > 0);
+  return (
+    <>
+      <Card title="المستأجر والعقد الحالي" className="span-all" actions={<>
+        {k && can('collections.create') && t.remaining_halalas > 0 && <Link className="btn btn-primary" to={`/collections/new?contract=${k.id}`}><Icon name="receipt" size={16} />تسجيل دفعة</Link>}
+        {can('contracts.create') && !u.is_archived && u.status !== 'unavailable' && !u.next_contract_start && <Link className="btn" to={`/contracts/new?unit=${u.id}`}><Icon name="plus" size={16} />{u.contract_id ? 'عقد لاحق' : 'إنشاء عقد'}</Link>}
+      </>}>
+        {!u.contract_id ? (
+          <Empty icon="file" title="لا يوجد عقد ساري لهذه الوحدة">{u.next_contract_start ? <>يوجد عقد مجدول يبدأ في <span className="num">{u.next_contract_start}</span>.</> : 'الوحدة شاغرة ويمكن إنشاء عقد لها.'}</Empty>
+        ) : !k ? <Loading /> : (
+          <>
+            <dl className="details">
+              <div><dt>المستأجر</dt><dd><Link to={`/tenants/${k.tenant_id}`}>{k.tenant_company ?? k.tenant_name}</Link></dd></div>
+              <div><dt>الجوال</dt><dd className="num">{k.tenant_mobile ?? '—'}</dd></div>
+              <div><dt>العقد</dt><dd><Link to={`/contracts/${k.id}`} className="num">{k.contract_number}</Link> <ContractStateBadge state={k.state} /></dd></div>
+              <div><dt>المدة</dt><dd><span className="num">{k.start_date} → {k.end_date}</span>{u.days_to_expiry !== null && u.days_to_expiry >= 0 && <span className="muted"> (<span className="num">{u.days_to_expiry}</span> يوم متبقٍ)</span>}</dd></div>
+              <div><dt>الإيجار السنوي</dt><dd className="num">{formatSAR(k.annual_rent_halalas)}</dd></div>
+              <div><dt>طريقة السداد</dt><dd>{FREQUENCIES[k.payment_frequency as Frequency].label}</dd></div>
+              <div><dt>المدفوع</dt><dd className="num">{formatSAR(t.paid_halalas)}</dd></div>
+              <div><dt>المتبقي</dt><dd className="num">{formatSAR(t.remaining_halalas)}</dd></div>
+              <div><dt>المستحق غير المدفوع</dt><dd className="num" style={{ color: t.overdue_halalas ? 'var(--red)' : undefined }}>{formatSAR(t.due_halalas)}{t.overdue_halalas ? ` (متأخر ${formatSAR(t.overdue_halalas)})` : ''}</dd></div>
+              <div><dt>الدفعة القادمة</dt><dd className="num">{next ? `${next.due_date} · ${formatSAR(next.outstanding_halalas)}` : '—'}</dd></div>
+            </dl>
+            {u.next_contract_start && <p className="small muted" style={{ marginTop: '.6rem' }}>يوجد عقد مجدد يبدأ في <span className="num">{u.next_contract_start}</span>.</p>}
+          </>
+        )}
+      </Card>
+      {list.data && list.data.contracts.length > 0 && (
+        <Card title={`سجل العقود على الوحدة (${list.data.contracts.length})`} className="span-all" pad={false}>
+          <div className="table-wrap"><table className="table">
+            <thead><tr><th>العقد</th><th>المستأجر</th><th>المدة</th><th>الإيجار السنوي</th><th>المدفوع / القيمة</th><th>الحالة</th></tr></thead>
+            <tbody>{list.data.contracts.map((c) => (
+              <tr key={c.id} className="clickable" onClick={() => nav('/contracts/' + c.id)}>
+                <td className="num"><b>{c.contract_number}</b></td><td>{c.tenant_name}</td><td className="num small">{c.start_date} → {c.end_date}</td>
+                <td className="num">{formatSAR(c.annual_rent_halalas)}</td><td className="num">{formatSAR(c.paid_halalas, false)} / {formatSAR(c.total_halalas, false)}</td><td><ContractStateBadge state={c.state} /></td>
+              </tr>))}</tbody>
+          </table></div>
+        </Card>
+      )}
+    </>
+  );
+}
 
 export function UnitDetailPage() {
   const { id } = useParams();
@@ -83,7 +136,7 @@ export function UnitDetailPage() {
               <div><dt>رقم الوحدة</dt><dd className="num">{u.unit_number}</dd></div>
               <div><dt>النوع</dt><dd>{type}</dd></div>
               <div><dt>الدور</dt><dd>{u.floor_name}</dd></div>
-              <div><dt>المساحة</dt><dd className="num">{u.area_sqm ? `${fmtNum(u.area_sqm, 2)} م²` : '—'}</dd></div>
+              <div><dt>المساحة</dt><dd>{u.area_sqm ? <><span className="num">{fmtNum(u.area_sqm, 2)}</span> م²</> : '—'}</dd></div>
               <div><dt>الحالة التشغيلية</dt><dd>{UNIT_STATUSES[u.status as UnitStatus]}</dd></div>
               <div><dt>الإيجار السنوي المرجعي</dt><dd className="num">{formatSAR(u.annual_rent_halalas)}</dd></div>
               {u.unit_type === 'apartment' ? (
@@ -106,11 +159,7 @@ export function UnitDetailPage() {
             <h4 style={{ margin: '1rem 0 .3rem' }}>ملاحظات</h4>
             <p style={{ whiteSpace: 'pre-wrap' }}>{u.notes || <span className="muted">لا توجد ملاحظات</span>}</p>
           </Card>
-          <Card title="المستأجر والعقد" className="span-all">
-            <Empty icon="file" title="لا يوجد عقد ساري لهذه الوحدة">
-              بيانات المستأجر والعقد الحالي والعقود السابقة وجدول الاستحقاقات والدفعات تظهر هنا بعد تفعيل وحدة العقود (المرحلة الثانية).
-            </Empty>
-          </Card>
+          <UnitLeasing unit={u} />
         </div>
       )}
 

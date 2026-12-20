@@ -86,3 +86,21 @@ settings.delete('/logo', requirePerm('settings.update'), async (c) => {
 });
 
 export { PUBLIC_KEYS };
+
+/** إعدادات الإيجار: مدة التنبيه قبل انتهاء العقود (بالأيام). */
+settings.get('/leasing', async (c) => {
+  const s = await readSettings(c.env.DB);
+  return c.json({ expiry_warning_days: Number(s.expiry_warning_days ?? 90) });
+});
+
+settings.put('/leasing', requirePerm('settings.update'), async (c) => {
+  const body = await parseBody(c, z.object({ expiry_warning_days: z.number({ error: 'مطلوب' }).int().min(7, 'الحد الأدنى 7 أيام').max(365, 'الحد الأقصى 365 يوماً') }));
+  const before = await readSettings(c.env.DB);
+  const value = String(body.expiry_warning_days);
+  if (before.expiry_warning_days === value) return c.json({ ok: true, unchanged: true });
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE settings SET value = ?, updated_at = ?, updated_by = ? WHERE key = 'expiry_warning_days'").bind(value, nowIso(), c.get('user').id),
+    auditStmt(c, { action: 'update', entity: 'settings', entityId: 'leasing', summary: 'تعديل مدة التنبيه قبل انتهاء العقود', before: { expiry_warning_days: before.expiry_warning_days }, after: { expiry_warning_days: value } }),
+  ]);
+  return c.json({ ok: true });
+});
