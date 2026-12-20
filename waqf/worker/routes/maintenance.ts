@@ -159,6 +159,7 @@ maintenance.post('/:id/status', requirePerm('maintenance.update'), async (c) => 
   const body = await parseBody(c, z.object({
     version: z.number().int(), status: z.enum(['open', 'in_progress', 'on_hold', 'completed', 'cancelled']),
     note: optText(2000), completed_on: optDay(), resolution: optText(2000),
+    vendor_rating: z.number().int().min(1, 'التقييم من 1 إلى 5').max(5, 'التقييم من 1 إلى 5').nullish(),
   }));
   const db = c.env.DB;
   const m = await db.prepare('SELECT * FROM maintenance_requests WHERE id = ?').bind(id).first<any>();
@@ -169,14 +170,15 @@ maintenance.post('/:id/status', requirePerm('maintenance.update'), async (c) => 
   if (closing && !can(c, 'maintenance.approve')) throw forbidden();
   if (body.status === 'completed' && !body.resolution) throw badRequest('اكتب وصف ما تم إنجازه');
   if (body.status === 'cancelled' && !body.note) throw badRequest('اذكر سبب الإلغاء');
+  if (body.vendor_rating && (body.status !== 'completed' || !m.vendor_id)) throw badRequest('تقييم المورد يكون عند إنجاز طلب مسند إلى مورد');
   const completedOn = body.status === 'completed' ? body.completed_on ?? todayRiyadh() : null;
   if (completedOn && (completedOn > todayRiyadh() || completedOn < m.reported_on)) throw badRequest('تاريخ الإنجاز غير صحيح');
   const u = c.get('user');
   const now = nowIso();
   const stmts: D1PreparedStatement[] = [
     db.prepare(
-      `UPDATE maintenance_requests SET status = ?, completed_on = COALESCE(?, completed_on), resolution = COALESCE(?, resolution), version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
-    ).bind(body.status, completedOn, body.resolution ?? null, now, id, body.version),
+      `UPDATE maintenance_requests SET status = ?, completed_on = COALESCE(?, completed_on), resolution = COALESCE(?, resolution), vendor_rating = COALESCE(?, vendor_rating), version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
+    ).bind(body.status, completedOn, body.resolution ?? null, body.vendor_rating ?? null, now, id, body.version),
     guardChanged(db),
     db.prepare("INSERT INTO maintenance_updates (id, request_id, kind, status_from, status_to, body, user_id, username) VALUES (?, ?, 'status', ?, ?, ?, ?, ?)")
       .bind(uuid(), id, m.status, body.status, [body.note, body.resolution].filter(Boolean).join(' — ') || null, u.id, u.full_name),

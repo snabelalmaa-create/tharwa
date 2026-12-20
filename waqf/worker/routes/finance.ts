@@ -3,13 +3,15 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext, AppEnv } from '../types';
-import { requirePerm } from '../lib/auth';
+import { can, requirePerm } from '../lib/auth';
 import { uuid } from '../lib/crypto';
 import { badRequest, conflict, mapDbError, notFound, optText, parseBody, reqText } from '../lib/http';
-import { auditStmt, bumpSequence, guardChanged, integrityGuard, nowIso, SEQ_VALUE } from '../lib/db';
+import { auditStmt, getSetting, bumpSequence, guardChanged, integrityGuard, nowIso, SEQ_VALUE } from '../lib/db';
 import { syncLedger } from '../lib/ledger';
 import { isValidDate, todayRiyadh } from '../../shared/dates';
 import { amountInWords } from '../../shared/tafqit';
+import { mergeAlertSettings } from '../../shared/alerts';
+import { formatSAR } from '../../shared/money';
 
 const METHODS = ['cash', 'bank_transfer', 'deposit', 'card', 'other'] as const;
 const BANK_METHODS = ['bank_transfer', 'deposit', 'card'];
@@ -53,7 +55,7 @@ vendors.get('/', requirePerm('vendors.view'), async (c) => {
   const args: unknown[] = [];
   if (q.q) { where.push('(v.name LIKE ? OR v.service LIKE ? OR v.mobile LIKE ? OR v.cr_number LIKE ?)'); const s = `%${q.q}%`; args.push(s, s, s, s); }
   const { results } = await c.env.DB.prepare(
-    `SELECT v.*, COALESCE(SUM(CASE WHEN e.voided_at IS NULL THEN e.amount_halalas END), 0) AS billed_halalas,
+    `SELECT v.*, COALESCE(SUM(CASE WHEN e.voided_at IS NULL AND e.approval_status = 'approved' THEN e.amount_halalas END), 0) AS billed_halalas,
             COALESCE(SUM(CASE WHEN e.voided_at IS NULL THEN e.paid_halalas END), 0) AS paid_halalas, COUNT(e.id) AS expense_count
      FROM vendors v LEFT JOIN v_expenses e ON e.vendor_id = v.id WHERE ${where.join(' AND ')} GROUP BY v.id ORDER BY v.name`,
   ).bind(...args).all<any>();
@@ -71,7 +73,7 @@ vendors.get('/:id', requirePerm('vendors.view'), async (c) => {
   ]);
   const vendor = v.results[0] as any;
   if (!vendor) throw notFound('المورد');
-  const live = (ex.results as any[]).filter((e) => !e.voided_at);
+  const live = (ex.results as any[]).filter((e) => !e.voided_at && e.approval_status === 'approved');
   const billed = live.reduce((s, e) => s + e.amount_halalas, 0), paid = live.reduce((s, e) => s + e.paid_halalas, 0);
   return c.json({ vendor: { ...vendor, billed_halalas: billed, paid_halalas: paid, balance_halalas: billed - paid }, expenses: ex.results, maintenance: mr.results, files: files.results });
 });
@@ -149,13 +151,15 @@ expenses.get('/', requirePerm('expenses.view'), async (c) => {
   if (q.account_id) { where.push('e.account_id = ?'); args.push(q.account_id); }
   if (q.unit_id) { where.push('e.unit_id = ?'); args.push(q.unit_id); }
   if (q.maintenance_id) { where.push('e.maintenance_id = ?'); args.push(q.maintenance_id); }
-  if (q.status === 'unpaid') where.push('e.voided_at IS NULL AND e.paid_halalas < e.amount_halalas');
+  if (q.status === 'unpaid') where.push("e.voided_at IS NULL AND e.approval_status = 'approved' AND e.paid_halalas < e.amount_halalas");
   else if (q.status === 'paid') where.push('e.voided_at IS NULL AND e.paid_halalas = e.amount_halalas');
   else if (q.status === 'voided') where.push('e.voided_at IS NOT NULL');
-  else if (q.voided !== '1') where.push('e.voided_at IS NULL');
+  else if (q.status === 'pending') where.push("e.voided_at IS NULL AND e.approval_status = 'pending'");
+  else if (q.status === 'rejected') where.push("e.approval_status = 'rejected'");
+  else if (q.voided !== '1') where.push("e.voided_at IS NULL AND e.approval_status <> 'rejected'");
   if (q.q) { where.push('(e.expense_number LIKE ? OR e.description LIKE ? OR e.invoice_number LIKE ? OR v.name LIKE ?)'); const s = `%${q.q}%`; args.push(s, s, s, s); }
   const { results } = await c.env.DB.prepare(`${EXPENSE_SELECT} WHERE ${where.join(' AND ')} ORDER BY e.expense_date DESC, e.expense_number DESC LIMIT 1000`).bind(...args).all<any>();
-  const live = results.filter((e) => !e.voided_at);
+  const live = results.filter((e) => !e.voided_at && e.approval_status === 'approved');
   return c.json({
     expenses: results,
     totals: { amount_halalas: live.reduce((s, e) => s + e.amount_halalas, 0), paid_halalas: live.reduce((s, e) => s + e.paid_halalas, 0), vat_halalas: live.reduce((s, e) => s + e.vat_halalas, 0) },
@@ -232,15 +236,21 @@ expenses.post('/', requirePerm('expenses.create'), async (c) => {
     if (body.payment.paid_on < body.expense_date) throw badRequest('تاريخ الدفع لا يسبق تاريخ المصروف');
     await cashAccount(db, body.payment.cash_account_id, body.payment.method, body.payment.reference);
   }
+  // اعتماد المصروفات: ما تجاوز الحد المضبوط ينتظر الاعتماد إلا إذا سجّله من يملك صلاحية الاعتماد
+  const { expense_approval_threshold_halalas: threshold } = mergeAlertSettings(await getSetting(db, 'alerts'));
+  const needsApproval = threshold > 0 && body.amount_halalas > threshold && !can(c, 'expenses.approve');
+  if (needsApproval && body.payment) throw badRequest(`المصروفات التي تتجاوز ${formatSAR(threshold)} تحتاج اعتماداً قبل الدفع؛ سجّله آجلاً ليُعتمد ثم يُدفع`, { payment: 'غير متاح قبل الاعتماد' });
+  if (needsApproval && !body.vendor_id) throw badRequest('المصروف الذي ينتظر الاعتماد يجب أن يرتبط بمورد', { vendor_id: 'مطلوب' });
   const u = c.get('user');
   const id = uuid();
   const pid = uuid();
   const stmts: D1PreparedStatement[] = [
     bumpSequence(db, 'expense'),
     db.prepare(
-      `INSERT INTO expenses (id, expense_number, expense_date, account_id, vendor_id, property_id, unit_id, maintenance_id, description, invoice_number, amount_halalas, vat_halalas, notes, created_by, created_by_name)
-       VALUES (?, ${SEQ_VALUE('expense')}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, body.expense_date, body.account_id, body.vendor_id ?? null, propertyId, body.unit_id ?? null, body.maintenance_id ?? null, body.description, body.invoice_number ?? null, body.amount_halalas, body.vat_halalas, body.notes ?? null, u.id, u.full_name),
+      `INSERT INTO expenses (id, expense_number, expense_date, account_id, vendor_id, property_id, unit_id, maintenance_id, description, invoice_number, amount_halalas, vat_halalas, notes, created_by, created_by_name, approval_status, approved_by, approved_by_name, approved_at)
+       VALUES (?, ${SEQ_VALUE('expense')}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, body.expense_date, body.account_id, body.vendor_id ?? null, propertyId, body.unit_id ?? null, body.maintenance_id ?? null, body.description, body.invoice_number ?? null, body.amount_halalas, body.vat_halalas, body.notes ?? null, u.id, u.full_name,
+      needsApproval ? 'pending' : 'approved', needsApproval ? null : u.id, needsApproval ? null : u.full_name, needsApproval ? null : nowIso()),
   ];
   if (body.payment) {
     stmts.push(
@@ -251,10 +261,31 @@ expenses.post('/', requirePerm('expenses.create'), async (c) => {
       ).bind(pid, id, body.payment.paid_on, body.amount_halalas, body.payment.method, body.payment.cash_account_id, body.payment.reference ?? null, body.payment.notes ?? null, u.id, u.full_name),
     );
   }
-  stmts.push(auditStmt(c, { action: 'create', entity: 'expense', entityId: id, summary: `تسجيل مصروف: ${body.description}${body.payment ? ' (مدفوع)' : ''}`, after: body }));
+  stmts.push(auditStmt(c, { action: 'create', entity: 'expense', entityId: id, summary: `تسجيل مصروف: ${body.description}${body.payment ? ' (مدفوع)' : ''}${needsApproval ? ' – بانتظار الاعتماد' : ''}`, after: body }));
   try { await db.batch(stmts); } catch (e) { throw mapDbError(e) ?? e; }
   await postNow(c);
-  return c.json({ id, payment_id: body.payment ? pid : null }, 201);
+  return c.json({ id, payment_id: body.payment ? pid : null, approval_status: needsApproval ? 'pending' : 'approved' }, 201);
+});
+
+/** اعتماد أو رفض مصروف ينتظر الاعتماد (قرار واحد نهائي، يُرحّل عند الاعتماد). */
+expenses.post('/:id/decision', requirePerm('expenses.approve'), async (c) => {
+  const id = c.req.param('id');
+  const body = await parseBody(c, z.object({ decision: z.enum(['approved', 'rejected']), note: optText(500) }));
+  if (body.decision === 'rejected' && !body.note) throw badRequest('اذكر سبب الرفض', { note: 'مطلوب' });
+  const e = await c.env.DB.prepare('SELECT * FROM expenses WHERE id = ?').bind(id).first<any>();
+  if (!e) throw notFound('المصروف');
+  if (e.approval_status !== 'pending' || e.voided_at) throw badRequest('المصروف ليس بانتظار الاعتماد');
+  const u = c.get('user');
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE expenses SET approval_status = ?, approved_by = ?, approved_by_name = ?, approved_at = ?, approval_note = ? WHERE id = ? AND approval_status = 'pending' AND voided_at IS NULL")
+        .bind(body.decision, u.id, u.full_name, nowIso(), body.note ?? null, id),
+      guardChanged(c.env.DB),
+      auditStmt(c, { action: body.decision === 'approved' ? 'approve' : 'reject', entity: 'expense', entityId: id, summary: `${body.decision === 'approved' ? 'اعتماد' : 'رفض'} المصروف ${e.expense_number}`, before: { approval_status: 'pending' }, after: body }),
+    ]);
+  } catch (err) { throw mapDbError(err) ?? err; }
+  await postNow(c);
+  return c.json({ ok: true });
 });
 
 expenses.post('/:id/payments', requirePerm('expenses.create'), async (c) => {
@@ -264,6 +295,7 @@ expenses.post('/:id/payments', requirePerm('expenses.create'), async (c) => {
   const e = await db.prepare('SELECT * FROM v_expenses WHERE id = ?').bind(id).first<any>();
   if (!e) throw notFound('المصروف');
   if (e.voided_at) throw badRequest('المصروف ملغي');
+  if (e.approval_status !== 'approved') throw badRequest('المصروف غير معتمد بعد');
   if (body.paid_on < e.expense_date) throw badRequest('تاريخ الدفع لا يسبق تاريخ المصروف');
   if (body.amount_halalas > e.amount_halalas - e.paid_halalas) throw badRequest('المبلغ يتجاوز المتبقي على المصروف');
   await cashAccount(db, body.cash_account_id, body.method, body.reference);

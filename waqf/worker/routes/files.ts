@@ -28,6 +28,7 @@ const ENTITY_TABLES: Record<string, { table: string; view: string; edit: string 
   expense: { table: 'expenses', view: 'expenses.view', edit: 'expenses.create' },
   maintenance: { table: 'maintenance_requests', view: 'maintenance.view', edit: 'maintenance.update' },
   vendor: { table: 'vendors', view: 'vendors.view', edit: 'vendors.update' },
+  governance: { table: 'governance_records', view: 'governance.view', edit: 'governance.update' },
 };
 
 export async function readUpload(c: AppContext, opts: { imagesOnly?: boolean } = {}) {

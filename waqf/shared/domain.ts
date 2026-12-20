@@ -99,3 +99,18 @@ export const MAINT_TRANSITIONS: Record<MaintStatus, MaintStatus[]> = {
   completed: [],
   cancelled: [],
 };
+
+// ================================================================ الحوكمة الوقفية
+export const GOV_KINDS = {
+  deed: 'وثيقة الوقف',
+  nazara: 'النظارة والإدارة',
+  decision: 'قرار إداري',
+  minutes: 'محضر اجتماع',
+  approval: 'موافقة',
+  obligation: 'التزام وقفي',
+  document: 'مستند رسمي',
+  report: 'تقرير دوري',
+} as const;
+export type GovKind = keyof typeof GOV_KINDS;
+export const GOV_RECURRENCE = { none: 'بدون تكرار', monthly: 'شهري', quarterly: 'ربع سنوي', semiannual: 'نصف سنوي', annual: 'سنوي' } as const;
+export const GOV_STATUSES = { active: 'نشط', done: 'منجز', archived: 'مؤرشف' } as const;

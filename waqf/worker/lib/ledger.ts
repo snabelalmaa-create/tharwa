@@ -105,8 +105,9 @@ export async function syncLedger(env: Env, opts: { today?: string; limit?: numbe
                 WHERE ${NOT_POSTED('receipt', 'r.id')} OR (r.voided_at IS NOT NULL AND ${NOT_POSTED('receipt_void', 'r.id')})`),
     db.prepare(`SELECT r.id, r.receipt_number, r.voided_at, r.amount_halalas, r.cash_account_id, r.tenant_id, r.contract_id, r.unit_id
                 FROM receipts r WHERE r.voided_at IS NOT NULL AND ${NOT_POSTED('receipt_void', 'r.id')} LIMIT ?`).bind(limit),
-    db.prepare(`SELECT e.* FROM expenses e WHERE ${NOT_POSTED('expense', 'e.id')} ORDER BY e.expense_date LIMIT ?`).bind(limit),
-    db.prepare(`SELECT e.* FROM expenses e WHERE e.voided_at IS NOT NULL AND ${NOT_POSTED('expense_void', 'e.id')} LIMIT ?`).bind(limit),
+    // المصروف يُرحّل عند اعتماده فقط؛ وإلغاؤه يُعكس فقط إن كان قد رُحّل
+    db.prepare(`SELECT e.* FROM expenses e WHERE e.approval_status = 'approved' AND (e.voided_at IS NULL OR EXISTS (SELECT 1 FROM expense_payments p WHERE p.expense_id = e.id)) AND ${NOT_POSTED('expense', 'e.id')} ORDER BY e.expense_date LIMIT ?`).bind(limit),
+    db.prepare(`SELECT e.* FROM expenses e WHERE e.voided_at IS NOT NULL AND e.approval_status = 'approved' AND (EXISTS (SELECT 1 FROM journal_entries je WHERE je.source_type = 'expense' AND je.source_id = e.id) OR EXISTS (SELECT 1 FROM expense_payments p WHERE p.expense_id = e.id)) AND ${NOT_POSTED('expense_void', 'e.id')} LIMIT ?`).bind(limit),
     db.prepare(`SELECT p.*, e.vendor_id, e.expense_number, e.unit_id FROM expense_payments p JOIN expenses e ON e.id = p.expense_id WHERE ${NOT_POSTED('payment', 'p.id')} ORDER BY p.paid_on LIMIT ?`).bind(limit),
     db.prepare(`SELECT p.*, e.vendor_id, e.expense_number, e.unit_id FROM expense_payments p JOIN expenses e ON e.id = p.expense_id WHERE p.voided_at IS NOT NULL AND ${NOT_POSTED('payment_void', 'p.id')} LIMIT ?`).bind(limit),
     db.prepare(`SELECT d.*, k.contract_number, k.unit_id FROM deposit_transactions d JOIN contracts k ON k.id = d.contract_id WHERE ${NOT_POSTED('deposit', 'd.id')} ORDER BY d.txn_date LIMIT ?`).bind(limit),

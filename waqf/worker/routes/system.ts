@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
-import { requirePerm } from '../lib/auth';
+import { can, requirePerm } from '../lib/auth';
+import { forbidden } from '../lib/http';
 import { auditStmt } from '../lib/db';
 import { decorateUnit, loadLeasing, UNIT_SELECT } from '../lib/units';
 import { daysBetween } from '../../shared/dates';
@@ -18,6 +19,19 @@ audit.get('/', requirePerm('audit.view'), async (c) => {
   if (q.action) { where.push('action = ?'); args.push(q.action); }
   if (q.from) { where.push('at >= ?'); args.push(q.from); }
   if (q.to) { where.push('at < ?'); args.push(q.to + 'T23:59:59.999Z'); }
+  if (q.q) { where.push('(summary LIKE ? OR username LIKE ? OR entity_id = ?)'); args.push(`%${q.q}%`, `%${q.q}%`, q.q); }
+  if (q.format === 'csv') {
+    // تصدير سجل التدقيق (حتى 10000 سطر للفلتر الحالي) – يُسجل التصدير نفسه
+    if (!can(c, 'audit.export')) throw forbidden();
+    const { results } = await c.env.DB.prepare(`SELECT * FROM audit_log WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT 10000`).bind(...args).all<any>();
+    await c.env.DB.batch([auditStmt(c, { action: 'export', entity: 'audit', summary: `تصدير سجل التدقيق (${results.length} سطر)`, after: q })]);
+    const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const head = ['التاريخ والوقت (UTC)', 'المستخدم', 'العملية', 'الكيان', 'المعرف', 'الوصف', 'قبل', 'بعد', 'IP'];
+    const lines = [head, ...results.map((r) => [r.at, r.username, r.action, r.entity, r.entity_id, r.summary, r.before_json, r.after_json, r.ip])];
+    return new Response('\uFEFF' + lines.map((l) => l.map(cell).join(',')).join('\r\n'), {
+      headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="audit-log.csv"`, 'Cache-Control': 'no-store' },
+    });
+  }
   const page = Math.max(1, Number(q.page) || 1);
   const size = 50;
   const [rows, total] = await c.env.DB.batch([
@@ -125,7 +139,7 @@ export const backup = new Hono<AppEnv>();
 
 /** تصدير بيانات الأعمال بصيغة JSON (دون كلمات المرور والجلسات). */
 backup.get('/export', requirePerm('backup.export'), async (c) => {
-  const tables = ['settings', 'roles', 'role_permissions', 'user_permission_overrides', 'properties', 'floors', 'units', 'files', 'cash_accounts', 'tenants', 'tenant_notes', 'contracts', 'contract_events', 'charges', 'receipts', 'receipt_allocations', 'accounts', 'journal_entries', 'journal_lines', 'vendors', 'expenses', 'expense_payments', 'deposit_transactions', 'maintenance_requests', 'maintenance_updates', 'sequences', 'audit_log'];
+  const tables = ['settings', 'roles', 'role_permissions', 'user_permission_overrides', 'properties', 'floors', 'units', 'files', 'cash_accounts', 'tenants', 'tenant_notes', 'contracts', 'contract_events', 'charges', 'receipts', 'receipt_allocations', 'accounts', 'journal_entries', 'journal_lines', 'vendors', 'expenses', 'expense_payments', 'deposit_transactions', 'maintenance_requests', 'maintenance_updates', 'governance_records', 'notification_state', 'sequences', 'audit_log'];
   const res = await c.env.DB.batch([
     ...tables.map((t) => c.env.DB.prepare(`SELECT * FROM ${t}`)),
     c.env.DB.prepare('SELECT id, username, full_name, email, phone, role_id, is_active, created_at, updated_at FROM users'),
@@ -135,7 +149,7 @@ backup.get('/export', requirePerm('backup.export'), async (c) => {
   data.users = res[tables.length].results;
   await auditStmt(c, { action: 'export', entity: 'backup', summary: 'تصدير نسخة احتياطية من البيانات' }).run();
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  return new Response(JSON.stringify({ format: 'waqf-backup', version: 2, exported_at: new Date().toISOString(), data }, null, 1), {
+  return new Response(JSON.stringify({ format: 'waqf-backup', version: 3, exported_at: new Date().toISOString(), data }, null, 1), {
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="waqf-backup-${stamp}.json"`, 'Cache-Control': 'no-store' },
   });
 });

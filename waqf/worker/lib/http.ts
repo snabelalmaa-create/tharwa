@@ -39,6 +39,8 @@ export function mapDbError(e: unknown): ApiError | null {
   if (msg.includes('receipt_immutable') || msg.includes('charge_immutable') || msg.includes('charge_cancelled')) return conflict('لا يمكن تعديل أو حذف السجلات المالية المعتمدة');
   if (msg.includes('journal_immutable')) return conflict('القيود المرحّلة لا تُعدّل ولا تُحذف؛ صحّحها بقيد عكسي');
   if (msg.includes('expense_immutable') || msg.includes('payment_immutable') || msg.includes('deposit_immutable')) return conflict('لا يمكن تعديل أو حذف السجلات المالية المعتمدة؛ المسموح الإلغاء فقط');
+  if (msg.includes('expense_not_approved')) return conflict('لا يمكن دفع مصروف غير معتمد');
+  if (msg.includes('governance_immutable')) return conflict('السجلات الحوكمية لا تُحذف؛ يمكن أرشفتها');
   if (msg.includes('over_payment')) return conflict('المبلغ المدفوع يتجاوز المتبقي على المصروف أو المصروف ملغي');
   if (msg.includes('account_not_postable')) return badRequest('لا يمكن الترحيل إلى حساب تجميعي أو موقوف');
   if (msg.includes('account_parent_invalid')) return badRequest('الحساب الرئيسي يجب أن يكون تجميعياً ومن نفس النوع');

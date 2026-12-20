@@ -23,6 +23,8 @@ export const RESOURCES: Record<string, { label: string; actions: Action[] }> = {
   expenses: { label: 'المصروفات وسندات الصرف والتأمينات', actions: ['view', 'create', 'approve', 'print', 'export'] },
   vendors: { label: 'الموردون', actions: ['view', 'create', 'update', 'delete', 'export'] },
   maintenance: { label: 'طلبات الصيانة', actions: ['view', 'create', 'update', 'approve', 'export'] },
+  reports: { label: 'مركز التقارير', actions: ['view', 'print', 'export'] },
+  governance: { label: 'الحوكمة الوقفية (الوثائق والقرارات والالتزامات)', actions: ['view', 'create', 'update', 'approve'] },
   files: { label: 'المرفقات والصور', actions: ['view', 'create', 'delete'] },
   users: { label: 'المستخدمون والصلاحيات', actions: ['view', 'create', 'update', 'delete'] },
   settings: { label: 'إعدادات النظام والهوية', actions: ['view', 'update'] },

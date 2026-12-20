@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { AppEnv } from '../types';
 import { requirePerm } from '../lib/auth';
 import { uuid } from '../lib/crypto';
-import { notFound, parseBody, reqText } from '../lib/http';
+import { badRequest, notFound, parseBody, reqText } from '../lib/http';
+import { ALERT_TYPES, mergeAlertSettings, type AlertType } from '../../shared/alerts';
 import { auditStmt, nowIso } from '../lib/db';
 import { readUpload, serveObject } from './files';
 import { loadObject, prepareStore } from '../lib/storage';
@@ -103,6 +104,39 @@ settings.put('/leasing', requirePerm('settings.update'), async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE settings SET value = ?, updated_at = ?, updated_by = ? WHERE key = 'expiry_warning_days'").bind(value, nowIso(), c.get('user').id),
     auditStmt(c, { action: 'update', entity: 'settings', entityId: 'leasing', summary: 'تعديل مدة التنبيه قبل انتهاء العقود', before: { expiry_warning_days: before.expiry_warning_days }, after: { expiry_warning_days: value } }),
+  ]);
+  return c.json({ ok: true });
+});
+
+/** إعدادات التنبيهات واعتماد المصروفات (حدود وأدوار لكل نوع تنبيه). */
+settings.get('/alerts', async (c) => {
+  const s = await readSettings(c.env.DB);
+  return c.json(mergeAlertSettings(s.alerts));
+});
+
+const intIn = (min: number, max: number) => z.number({ error: 'مطلوب' }).int().min(min, `الحد الأدنى ${min}`).max(max, `الحد الأقصى ${max}`);
+settings.put('/alerts', requirePerm('settings.update'), async (c) => {
+  const types = Object.keys(ALERT_TYPES) as AlertType[];
+  const body = await parseBody(c, z.object({
+    enabled: z.object(Object.fromEntries(types.map((t) => [t, z.boolean()]))),
+    roles: z.object(Object.fromEntries(types.map((t) => [t, z.array(z.string().max(40)).max(20)]))),
+    due_soon_days: intIn(1, 60),
+    vacant_days: intIn(1, 365),
+    maintenance_late_days: intIn(1, 90),
+    obligation_days: intIn(1, 180),
+    low_collection_pct: intIn(1, 100),
+    expense_spike_pct: intIn(10, 1000),
+    expense_approval_threshold_halalas: z.number().int().min(0).max(100_000_000_00),
+  }));
+  const { results: roles } = await c.env.DB.prepare('SELECT code FROM roles').all<{ code: string }>();
+  const known = new Set(roles.map((r) => r.code));
+  for (const t of types) if ((body.roles as any)[t].some((r: string) => !known.has(r))) throw badRequest('دور غير معروف في إعدادات التنبيهات');
+  const before = await readSettings(c.env.DB);
+  const value = JSON.stringify(body);
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO settings (key, value, updated_at, updated_by) VALUES ('alerts', ?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`).bind(value, nowIso(), c.get('user').id),
+    auditStmt(c, { action: 'update', entity: 'settings', entityId: 'alerts', summary: 'تعديل إعدادات التنبيهات واعتماد المصروفات', before: before.alerts ? JSON.parse(before.alerts) : null, after: body }),
   ]);
   return c.json({ ok: true });
 });
