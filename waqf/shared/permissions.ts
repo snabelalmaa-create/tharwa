@@ -25,6 +25,7 @@ export const RESOURCES: Record<string, { label: string; actions: Action[] }> = {
   maintenance: { label: 'طلبات الصيانة', actions: ['view', 'create', 'update', 'approve', 'export'] },
   reports: { label: 'مركز التقارير', actions: ['view', 'print', 'export'] },
   governance: { label: 'الحوكمة الوقفية (الوثائق والقرارات والالتزامات)', actions: ['view', 'create', 'update', 'approve'] },
+  assistant: { label: 'المساعد الذكي (قراءة فقط ضمن صلاحيات المستخدم)', actions: ['view'] },
   files: { label: 'المرفقات والصور', actions: ['view', 'create', 'delete'] },
   users: { label: 'المستخدمون والصلاحيات', actions: ['view', 'create', 'update', 'delete'] },
   settings: { label: 'إعدادات النظام والهوية', actions: ['view', 'update'] },

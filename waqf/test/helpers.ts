@@ -18,8 +18,8 @@ export class Client {
     const res = await SELF.fetch(this.origin + path, { method, headers, body: payload });
     const set = res.headers.get('Set-Cookie');
     if (set) {
-      const m = /__Host-waqf_session=([^;]*)/.exec(set);
-      if (m) this.cookie = m[1] ? `__Host-waqf_session=${m[1]}` : '';
+      const m = /(__Host-waqf_(?:session|tenant))=([^;]*)/.exec(set);
+      if (m) this.cookie = m[2] ? `${m[1]}=${m[2]}` : '';
     }
     const ct = res.headers.get('Content-Type') ?? '';
     const data: any = ct.includes('application/json') ? await res.json() : await res.arrayBuffer();

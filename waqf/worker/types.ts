@@ -6,6 +6,8 @@ export interface Env {
   ASSETS?: Fetcher;
   /** رمز التهيئة الأولى لإنشاء مدير النظام – يُضبط كـ secret ولا يوضع في الكود. */
   SETUP_TOKEN?: string;
+  /** Workers AI للمساعد الذكي – اختياري؛ بدونه يعمل المساعد بالمطابقة الآلية على نفس الأدوات. */
+  AI?: Ai;
 }
 
 export interface AuthUser {

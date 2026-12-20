@@ -4,12 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev:api": "wrangler dev --port 8787",
+    "dev:api": "node scripts/local-config.mjs && wrangler dev --config wrangler.local.jsonc --port 8787",
     "dev:web": "vite",
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
-    "db:migrate:local": "wrangler d1 migrations apply waqf_db --local",
+    "test": "node scripts/local-config.mjs && vitest run",
+    "db:migrate:local": "node scripts/local-config.mjs && wrangler d1 migrations apply waqf_db --local --config wrangler.local.jsonc",
     "db:migrate:remote": "wrangler d1 migrations apply waqf_db --remote",
     "deploy": "npm run build && wrangler d1 migrations apply waqf_db --remote && wrangler deploy"
   },

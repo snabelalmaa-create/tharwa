@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../types';
 import { requirePerm } from '../lib/auth';
-import { uuid } from '../lib/crypto';
+import { hashPassword, uuid } from '../lib/crypto';
 import { badRequest, conflict, mapDbError, notFound, optText, parseBody, reqText } from '../lib/http';
 import { auditStmt, diff, guardChanged, nowIso } from '../lib/db';
 import { todayRiyadh } from '../../shared/dates';
@@ -190,6 +190,7 @@ tenants.delete('/:id', requirePerm('tenants.delete'), async (c) => {
   try {
     await c.env.DB.batch([
       c.env.DB.prepare('DELETE FROM tenant_notes WHERE tenant_id = ?').bind(id),
+      c.env.DB.prepare('DELETE FROM tenant_accounts WHERE tenant_id = ? AND NOT EXISTS (SELECT 1 FROM contracts WHERE tenant_id = ?)').bind(id, id),
       c.env.DB.prepare('DELETE FROM tenants WHERE id = ? AND NOT EXISTS (SELECT 1 FROM contracts WHERE tenant_id = ?) AND NOT EXISTS (SELECT 1 FROM receipts WHERE tenant_id = ?)').bind(id, id, id),
       guardChanged(c.env.DB),
       auditStmt(c, { action: 'delete', entity: 'tenant', entityId: id, summary: `حذف المستأجر ${t.name}`, before: t }),
@@ -211,6 +212,84 @@ tenants.post('/:id/notes', requirePerm('tenants.update'), async (c) => {
     auditStmt(c, { action: 'create', entity: 'tenant', entityId: id, summary: body.kind === 'violation' ? 'تسجيل مخالفة' : 'إضافة ملاحظة', after: body }),
   ]);
   return c.json({ id: nid }, 201);
+});
+
+// ================================================================ حساب بوابة المستأجر
+/** كلمة مرور مؤقتة: 12 حرفاً بحروف وأرقام دون الأحرف الملتبسة، تُعرض مرة واحدة ولا تُخزن إلا مُجزّأة. */
+export function tempPassword(): string {
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz';
+  const digitsA = '23456789';
+  const all = letters + digitsA;
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  const out = Array.from(bytes, (b) => all[b % all.length]);
+  out[0] = letters[bytes[0] % letters.length];
+  out[11] = digitsA[bytes[11] % digitsA.length];
+  return out.join('');
+}
+
+const accountView = (a: any) => a && ({
+  username: a.username, is_active: !!a.is_active, must_change_password: !!a.must_change_password, last_login_at: a.last_login_at,
+  created_at: a.created_at, locked: !!(a.locked_until && Date.parse(a.locked_until) > Date.now()), version: a.version,
+});
+
+tenants.get('/:id/portal', requirePerm('tenants.view'), async (c) => {
+  const a = await c.env.DB.prepare('SELECT * FROM tenant_accounts WHERE tenant_id = ?').bind(c.req.param('id')).first<any>();
+  return c.json({ account: accountView(a) ?? null });
+});
+
+tenants.post('/:id/portal', requirePerm('tenants.update'), async (c) => {
+  const id = c.req.param('id');
+  const body = await parseBody(c, z.object({
+    username: z.string({ error: 'اسم المستخدم مطلوب' }).trim().min(4, 'اسم المستخدم 4 أحرف على الأقل').max(60).regex(/^[a-zA-Z0-9._@+-]+$/, 'اسم المستخدم بحروف إنجليزية وأرقام فقط (يمكن استخدام رقم الجوال)'),
+  }));
+  const db = c.env.DB;
+  const t = await db.prepare('SELECT id, name, is_archived FROM tenants WHERE id = ?').bind(id).first<any>();
+  if (!t) throw notFound('المستأجر');
+  if (t.is_archived) throw badRequest('لا يمكن إنشاء حساب بوابة لمستأجر مؤرشف');
+  if (await db.prepare('SELECT 1 FROM users WHERE username = ?').bind(body.username).first()) throw conflict('اسم المستخدم مستخدم لحساب إداري، اختر اسماً آخر');
+  const pwd = tempPassword();
+  const aid = uuid();
+  try {
+    await db.batch([
+      db.prepare('INSERT INTO tenant_accounts (id, tenant_id, username, password_hash, must_change_password, created_by) VALUES (?, ?, ?, ?, 1, ?)').bind(aid, id, body.username, await hashPassword(pwd), c.get('user').id),
+      auditStmt(c, { action: 'create', entity: 'tenant_account', entityId: id, summary: `إنشاء حساب بوابة للمستأجر ${t.name}`, after: { username: body.username } }),
+    ]);
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e);
+    if (msg.includes('tenant_accounts.tenant_id')) throw conflict('للمستأجر حساب بوابة مسبقاً');
+    if (msg.includes('tenant_accounts.username')) throw conflict('اسم المستخدم مستخدم لحساب آخر');
+    throw mapDbError(e) ?? e;
+  }
+  return c.json({ username: body.username, temp_password: pwd }, 201);
+});
+
+tenants.post('/:id/portal/reset', requirePerm('tenants.update'), async (c) => {
+  const id = c.req.param('id');
+  const db = c.env.DB;
+  const a = await db.prepare('SELECT a.*, t.name FROM tenant_accounts a JOIN tenants t ON t.id = a.tenant_id WHERE a.tenant_id = ?').bind(id).first<any>();
+  if (!a) throw notFound('حساب البوابة');
+  const pwd = tempPassword();
+  await db.batch([
+    db.prepare('UPDATE tenant_accounts SET password_hash = ?, must_change_password = 1, failed_attempts = 0, locked_until = NULL, updated_at = ?, version = version + 1 WHERE id = ?').bind(await hashPassword(pwd), nowIso(), a.id),
+    db.prepare('UPDATE tenant_sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL').bind(nowIso(), a.id),
+    auditStmt(c, { action: 'reset_password', entity: 'tenant_account', entityId: id, summary: `إعادة تعيين كلمة مرور بوابة المستأجر ${a.name}` }),
+  ]);
+  return c.json({ username: a.username, temp_password: pwd });
+});
+
+tenants.post('/:id/portal/status', requirePerm('tenants.update'), async (c) => {
+  const id = c.req.param('id');
+  const body = await parseBody(c, z.object({ active: z.boolean() }));
+  const db = c.env.DB;
+  const a = await db.prepare('SELECT a.*, t.name FROM tenant_accounts a JOIN tenants t ON t.id = a.tenant_id WHERE a.tenant_id = ?').bind(id).first<any>();
+  if (!a) throw notFound('حساب البوابة');
+  const stmts = [
+    db.prepare('UPDATE tenant_accounts SET is_active = ?, updated_at = ?, version = version + 1 WHERE id = ?').bind(body.active ? 1 : 0, nowIso(), a.id),
+    auditStmt(c, { action: body.active ? 'activate' : 'deactivate', entity: 'tenant_account', entityId: id, summary: `${body.active ? 'تفعيل' : 'إيقاف'} حساب بوابة المستأجر ${a.name}` }),
+  ];
+  if (!body.active) stmts.push(db.prepare('UPDATE tenant_sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL').bind(nowIso(), a.id));
+  await db.batch(stmts);
+  return c.json({ ok: true });
 });
 
 export { badRequest };

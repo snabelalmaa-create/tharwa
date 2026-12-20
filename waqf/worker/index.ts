@@ -17,6 +17,9 @@ import { maintenance } from './routes/maintenance';
 import { governance } from './routes/governance';
 import { notifications } from './routes/notifications';
 import { reports } from './routes/reports';
+import { assistant } from './routes/assistant';
+import { integrations } from './routes/integrations';
+import { portal } from './routes/portal';
 import { syncLedger } from './lib/ledger';
 
 const app = new Hono<AppEnv>();
@@ -34,6 +37,8 @@ app.use('/api/*', csrfGuard);
 const api = new Hono<AppEnv>();
 api.route('/auth', auth);
 api.route('/public', publicRoutes);
+// بوابة المستأجر: جلسات مستقلة (لا تمر بمصادقة مستخدمي الإدارة)
+api.route('/portal', portal as unknown as Hono<AppEnv>);
 
 // كل ما يلي يتطلب جلسة صالحة
 const secured = new Hono<AppEnv>();
@@ -62,6 +67,8 @@ secured.route('/maintenance', maintenance);
 secured.route('/governance', governance);
 secured.route('/notifications', notifications);
 secured.route('/reports', reports);
+secured.route('/assistant', assistant);
+secured.route('/integrations', integrations);
 secured.route('/audit', audit);
 secured.route('/dashboard', dashboard);
 secured.route('/backup', backup);

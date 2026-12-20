@@ -20,6 +20,8 @@
   // لاحقاً، لتفعيل R2 (10 ميجابايت للملف) أضف:
   // "r2_buckets": [{ "binding": "FILES", "bucket_name": "waqf-files" }],
   // الملفات المحفوظة سابقاً في D1 تبقى مقروءة (عمود storage لكل ملف).
+  // المساعد الذكي: Workers AI (ضمن الخطة المجانية 10,000 Neuron يومياً). بدونه يعمل المساعد بالمطابقة الآلية فقط.
+  "ai": { "binding": "AI" },
   "triggers": { "crons": ["5 21 * * *"] },
   "observability": { "enabled": true }
 }
