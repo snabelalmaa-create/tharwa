@@ -1,0 +1,72 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import '@fontsource/ibm-plex-sans-arabic/400.css';
+import '@fontsource/ibm-plex-sans-arabic/500.css';
+import '@fontsource/ibm-plex-sans-arabic/600.css';
+import '@fontsource/ibm-plex-sans-arabic/700.css';
+import './styles.css';
+import { AppProvider, useApp } from './app-context';
+import { Loading, ToastProvider } from './components/ui';
+import { Layout } from './components/Layout';
+import { LoginPage, SetupPage, ChangePasswordPage } from './pages/Auth';
+import { DashboardPage } from './pages/Dashboard';
+import { BuildingViewPage } from './pages/BuildingView';
+import { UnitsPage } from './pages/Units';
+import { UnitDetailPage } from './pages/UnitDetail';
+import { BuildingSettingsPage } from './pages/BuildingSettings';
+import { UsersPage } from './pages/Users';
+import { RolesPage } from './pages/Roles';
+import { SettingsPage } from './pages/Settings';
+import { AuditPage } from './pages/Audit';
+
+function Guard({ perm, children }: { perm: string; children: React.ReactNode }) {
+  const { can } = useApp();
+  if (!can(perm)) return <div className="alert alert-error">ليست لديك صلاحية لعرض هذه الصفحة.</div>;
+  return <>{children}</>;
+}
+
+function Root() {
+  const { me, loading, can } = useApp();
+  if (loading) return <Loading />;
+  if (!me) {
+    return (
+      <Routes>
+        <Route path="/setup" element={<SetupPage />} />
+        <Route path="*" element={<LoginPage />} />
+      </Routes>
+    );
+  }
+  if (me.user.must_change_password) return <ChangePasswordPage forced />;
+  const home = can('dashboard.view') ? <DashboardPage /> : can('building.view') ? <Navigate to="/building" replace /> : <div className="alert alert-info">مرحباً بك. لا توجد صفحات متاحة لدورك حالياً.</div>;
+  return (
+    <Layout>
+      <Routes>
+        <Route path="/" element={home} />
+        <Route path="/building" element={<Guard perm="building.view"><BuildingViewPage /></Guard>} />
+        <Route path="/apartments" element={<Guard perm="units.view"><UnitsPage type="apartment" /></Guard>} />
+        <Route path="/shops" element={<Guard perm="units.view"><UnitsPage type="shop" /></Guard>} />
+        <Route path="/units/:id" element={<Guard perm="units.view"><UnitDetailPage /></Guard>} />
+        <Route path="/building/manage" element={<Guard perm="building.view"><BuildingSettingsPage /></Guard>} />
+        <Route path="/users" element={<Guard perm="users.view"><UsersPage /></Guard>} />
+        <Route path="/roles" element={<Guard perm="users.view"><RolesPage /></Guard>} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/audit" element={<Guard perm="audit.view"><AuditPage /></Guard>} />
+        <Route path="/account/password" element={<ChangePasswordPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Layout>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <AppProvider>
+        <ToastProvider>
+          <Root />
+        </ToastProvider>
+      </AppProvider>
+    </BrowserRouter>
+  </StrictMode>,
+);

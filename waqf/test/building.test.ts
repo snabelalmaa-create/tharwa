@@ -217,3 +217,19 @@ describe('المرفقات والهوية', () => {
     expect(json.data.units.length).toBe(d.data.all.total + json.data.units.filter((u: any) => u.is_archived).length);
   });
 });
+
+describe('الإضافة المتعددة', () => {
+  it('تضيف الوحدات ذرياً وتلغي الكل عند وجود تكرار', async () => {
+    const c = await adminClient();
+    const fl = await c.post('/api/floors', { property_id: 'prop_main', name: 'الدور الخامس', level: 5 });
+    const ok = await c.post('/api/units/bulk', { property_id: 'prop_main', floor_id: fl.data.id, unit_type: 'apartment', unit_numbers: ['501', '502', '503'], rooms: 2 });
+    expect(ok.status).toBe(201);
+    expect(ok.data.ids).toHaveLength(3);
+    // 503 موجود => لا يُضاف 504 أيضاً
+    const bad = await c.post('/api/units/bulk', { property_id: 'prop_main', floor_id: fl.data.id, unit_type: 'apartment', unit_numbers: ['504', '503'] });
+    expect(bad.status).toBe(409);
+    const n = await DB().prepare("SELECT COUNT(*) AS n FROM units WHERE unit_number = '504'").first<any>();
+    expect(n.n).toBe(0);
+    expect((await c.post('/api/units/bulk', { property_id: 'prop_main', floor_id: fl.data.id, unit_type: 'apartment', unit_numbers: ['7', '7'] })).status).toBe(409);
+  });
+});

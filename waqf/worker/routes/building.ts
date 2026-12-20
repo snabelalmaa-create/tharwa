@@ -316,3 +316,34 @@ units.post('/:id/restore', requirePerm('units.delete'), async (c) => {
   }
   return c.json({ ok: true });
 });
+
+/** إضافة عدة وحدات دفعة واحدة (ذرياً: تنجح كلها أو لا يُضاف شيء). */
+units.post('/bulk', requirePerm('units.create'), async (c) => {
+  const body = await parseBody(
+    c,
+    unitSchema.omit({ unit_number: true }).extend({
+      unit_numbers: z.array(reqText(20)).min(1, 'أدخل رقم وحدة واحداً على الأقل').max(100, 'الحد الأقصى 100 وحدة في المرة'),
+    }),
+  );
+  const numbers = body.unit_numbers.map((n) => n.trim());
+  if (new Set(numbers).size !== numbers.length) throw conflict('توجد أرقام وحدات مكررة في القائمة');
+  const user = c.get('user');
+  const ids: string[] = [];
+  const stmts = numbers.flatMap((num) => {
+    const vals = normalizeUnit({ ...body, unit_number: num } as UnitInput);
+    const id = uuid();
+    ids.push(id);
+    return [
+      c.env.DB.prepare(
+        `INSERT INTO units (id, ${UNIT_FIELDS.join(', ')}, created_by, updated_by) VALUES (?, ${UNIT_FIELDS.map(() => '?').join(', ')}, ?, ?)`,
+      ).bind(id, ...UNIT_FIELDS.map((k) => vals[k]), user.id, user.id),
+      auditStmt(c, { action: 'create', entity: 'unit', entityId: id, summary: `إضافة ${body.unit_type === 'shop' ? 'محل' : 'شقة'} رقم ${num} (إضافة متعددة)`, after: vals }),
+    ];
+  });
+  try {
+    await c.env.DB.batch(stmts);
+  } catch (e) {
+    throw unitDbError(e);
+  }
+  return c.json({ ids }, 201);
+});
