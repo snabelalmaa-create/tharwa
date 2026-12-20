@@ -50,3 +50,22 @@ export function qs(params: Record<string, string | number | undefined | null>) {
   const str = s.toString();
   return str ? '?' + str : '';
 }
+
+/** تنزيل ملف من الخادم (مثل تصدير CSV) مع ترويسات الحماية، دون كشف أي سر في الواجهة. */
+export async function downloadFile(path: string, fallbackName: string) {
+  let res: Response;
+  try {
+    res = await fetch('/api' + path, { headers: { 'X-Requested-With': 'waqf' }, credentials: 'same-origin' });
+  } catch {
+    throw new ApiError(0, 'تعذر الاتصال بالخادم، تحقق من الاتصال بالإنترنت');
+  }
+  if (!res.ok) {
+    const data: any = (res.headers.get('Content-Type') ?? '').includes('application/json') ? await res.json() : null;
+    throw new ApiError(res.status, data?.error ?? 'تعذر التصدير', data?.code);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

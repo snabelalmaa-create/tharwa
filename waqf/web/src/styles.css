@@ -204,6 +204,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .alert-error { background: var(--red-bg); color: var(--red); }
 .alert-info { background: var(--blue-bg); color: var(--blue); }
 .alert-warn { background: var(--yellow-bg); color: var(--yellow); }
+.alert-success { background: var(--green-bg); color: var(--green); }
 
 .empty { text-align: center; padding: 2.6rem 1rem; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: .45rem; }
 .empty h3 { color: var(--text); font-size: 1.05rem; }
@@ -408,3 +409,35 @@ dl.details dd { margin: .1rem 0 0; font-weight: 600; word-break: break-word; }
 .timeline li::before { content: ''; position: absolute; inset-inline-start: -6px; top: .35rem; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
 .print-header { text-align: center; margin-bottom: 1rem; }
 .print-header h2 { margin: .3rem 0; }
+
+/* ---------------- المرحلة الرابعة: التقارير والحوكمة والتنبيهات */
+.pre-wrap { white-space: pre-wrap; line-height: 1.8; }
+.report-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .7rem; }
+.report-tile { display: flex; gap: .7rem; align-items: flex-start; text-align: start; padding: .85rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; transition: border-color .15s, background .15s; }
+.report-tile:hover { border-color: var(--primary); background: var(--surface-2); }
+.report-tile > svg { color: var(--primary); flex: none; margin-top: .15rem; }
+.report-tile div { display: flex; flex-direction: column; gap: .2rem; }
+.report-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .6rem; margin-bottom: 1rem; }
+.report-kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .65rem .8rem; display: flex; flex-direction: column; gap: .2rem; }
+.report-kpi b { font-size: 1.05rem; }
+.report-table td, .report-table th { white-space: nowrap; }
+.report-table tfoot td { font-weight: 700; background: var(--surface-2); }
+.report-notes { margin: .8rem 0 0; padding-inline-start: 1.2rem; line-height: 1.8; }
+.gov-kinds { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; }
+.gov-kinds button { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: .3rem .8rem; font: inherit; font-size: .85rem; cursor: pointer; display: inline-flex; gap: .35rem; align-items: center; }
+.gov-kinds button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.gov-kinds button span { background: rgba(127,127,127,.18); border-radius: 999px; padding: 0 .45rem; font-size: .75rem; }
+.nav-badge { margin-inline-start: auto; background: var(--red); color: #fff; border-radius: 999px; font-size: .7rem; padding: .05rem .45rem; min-width: 1.3rem; text-align: center; }
+.bell-btn { position: relative; }
+.bell-btn .dot { position: absolute; top: 2px; inset-inline-end: 2px; background: var(--red); color: #fff; border-radius: 999px; font-size: .6rem; padding: 0 .3rem; line-height: 1.2rem; min-width: 1.2rem; }
+.alert-list { display: flex; flex-direction: column; }
+.alert-row { display: flex; gap: .75rem; align-items: flex-start; padding: .85rem 1rem; border-bottom: 1px solid var(--border); }
+.alert-row:last-child { border-bottom: 0; }
+.alert-row.is-new { background: var(--surface-2); }
+.alert-row .sev { width: 8px; align-self: stretch; border-radius: 4px; flex: none; }
+.sev-critical { background: var(--red); } .sev-warning { background: var(--yellow); } .sev-info { background: var(--blue); }
+.alert-row .grow { flex: 1; min-width: 0; }
+.alert-row .acts { display: flex; gap: .3rem; flex-wrap: wrap; }
+@media print { .report-table td, .report-table th { white-space: normal; font-size: .72rem; padding: .25rem .35rem; } .report-kpi { border-color: #ccc; } }
+@media print { .report-page > .page-head { display: none !important; } }
+.table th.num { text-align: right; }

@@ -24,6 +24,9 @@ import { ContractsPage, NewContractPage, ContractDetailPage } from './pages/Cont
 import { CollectionsPage, NewReceiptPage, ReceiptPage } from './pages/Collections';
 import { ExpensesPage, ExpenseDetailPage, PaymentVoucherPage, VendorsPage, VendorDetailPage } from './pages/Finance';
 import { AccountsPage, JournalPage, JournalEntryPage, FinancialReportsPage } from './pages/Accounting';
+import { ReportsPage } from './pages/Reports';
+import { GovernanceDetailPage, GovernancePage } from './pages/Governance';
+import { NotificationsPage } from './pages/Notifications';
 import { MaintenancePage, MaintenanceDetailPage } from './pages/Maintenance';
 import { DepositVoucherPage } from './pages/Deposits';
 
@@ -79,6 +82,10 @@ function Root() {
         <Route path="/roles" element={<Guard perm="users.view"><RolesPage /></Guard>} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/audit" element={<Guard perm="audit.view"><AuditPage /></Guard>} />
+        <Route path="/reports" element={<Guard perm="reports.view"><ReportsPage /></Guard>} />
+        <Route path="/governance" element={<Guard perm="governance.view"><GovernancePage /></Guard>} />
+        <Route path="/governance/:id" element={<Guard perm="governance.view"><GovernanceDetailPage /></Guard>} />
+        <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/account/password" element={<ChangePasswordPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

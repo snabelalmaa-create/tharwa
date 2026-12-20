@@ -1,23 +1,34 @@
 import { useState } from 'react';
-import { qs } from '../api';
+import { downloadFile, qs } from '../api';
+import { useApp } from '../app-context';
 import { useFetch } from '../hooks';
 import { fmtDateTime } from '../format';
 import { ACTION_LABELS, describeChange, ENTITY_LABELS } from '../labels';
-import { Button, Card, Empty, ErrorBox, Loading, PageHeader } from '../components/ui';
+import { Button, Card, Empty, ErrorBox, Loading, PageHeader, useToast } from '../components/ui';
 
 export function AuditPage() {
   const [entity, setEntity] = useState('');
   const [action, setAction] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
-  const { data, error, loading } = useFetch<{ entries: any[]; total: number; page_size: number }>(`/audit${qs({ entity, action, from, to, page })}`);
+  const [busy, setBusy] = useState(false);
+  const { can } = useApp();
+  const toast = useToast();
+  const { data, error, loading } = useFetch<{ entries: any[]; total: number; page_size: number }>(`/audit${qs({ entity, action, from, to, q, page })}`);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
   return (
     <>
-      <PageHeader title="سجل التدقيق" subtitle="سجل غير قابل للتعديل أو الحذف لكل العمليات في النظام" />
+      <PageHeader title="سجل التدقيق" subtitle="سجل غير قابل للتعديل أو الحذف لكل العمليات في النظام: المستخدم، العملية، التاريخ والوقت، والبيانات المتأثرة"
+        actions={can('audit.export') && <Button icon="download" loading={busy} onClick={async () => {
+          setBusy(true);
+          try { await downloadFile(`/audit${qs({ entity, action, from, to, q, format: 'csv' })}`, 'audit-log.csv'); toast('تم تصدير السجل (يُسجّل التصدير نفسه في السجل)'); }
+          catch (e: any) { toast(e.message, 'error'); } finally { setBusy(false); }
+        }}>تصدير Excel</Button>} />
       <Card pad={false}>
         <div className="card-body filters" style={{ borderBottom: '1px solid var(--border)' }}>
+          <input className="input" placeholder="بحث في الوصف أو اسم المستخدم…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} style={{ minWidth: 220 }} />
           <select className="input" value={entity} onChange={(e) => { setEntity(e.target.value); setPage(1); }}>
             <option value="">كل الكيانات</option>
             {Object.entries(ENTITY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

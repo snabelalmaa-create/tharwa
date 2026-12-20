@@ -75,19 +75,31 @@ function RequestForm({ req, presetUnit, onClose, onSaved }: { req?: any; presetU
 function StatusModal({ req, to, onClose, onDone }: { req: any; to: string; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [f, setF] = useState({ note: '', resolution: '', completed_on: todayRiyadh() });
+  const [rating, setRating] = useState(0);
   const s = useSubmit(() => {});
   const completing = to === 'completed';
   return (
     <Modal title={`تغيير الحالة إلى «${MAINT_STATUSES[to as MaintStatus]}»`} onClose={onClose} footer={<><Button onClick={onClose}>رجوع</Button><Button variant={to === 'cancelled' ? 'danger' : 'primary'} type="submit" form="st-form" loading={s.busy}>تأكيد</Button></>}>
       <form id="st-form" onSubmit={(e) => {
         e.preventDefault();
-        s.run(async () => { await api.post(`/maintenance/${req.id}/status`, { version: req.version, status: to, ...f }); toast('تم تحديث الحالة'); onDone(); });
+        s.run(async () => { await api.post(`/maintenance/${req.id}/status`, { version: req.version, status: to, ...f, vendor_rating: completing && req.vendor_id && rating ? rating : null }); toast('تم تحديث الحالة'); onDone(); });
       }}>
         <ErrorBox error={s.err} />
         {completing ? (
           <>
             <Field label="ما تم إنجازه (إلزامي)"><textarea value={f.resolution} onChange={(e) => setF({ ...f, resolution: e.target.value })} required autoFocus /></Field>
             <Field label="تاريخ الإنجاز"><input type="date" className="ltr" value={f.completed_on} min={req.reported_on} max={todayRiyadh()} onChange={(e) => setF({ ...f, completed_on: e.target.value })} /></Field>
+            {req.vendor_id && (
+              <Field label={`تقييم أداء المورد${req.vendor_name ? ` (${req.vendor_name})` : ''} – اختياري`} hint="يظهر في تقرير أداء الموردين">
+                <div className="row" style={{ gap: '.25rem' }} role="radiogroup">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button key={n} type="button" role="radio" aria-checked={rating === n} aria-label={`${n} من 5`} onClick={() => setRating(rating === n ? 0 : n)}
+                      style={{ background: 'none', border: 0, cursor: 'pointer', fontSize: '1.5rem', lineHeight: 1, color: n <= rating ? 'var(--yellow)' : 'var(--border-strong)' }}>★</button>
+                  ))}
+                  <span className="small muted num">{rating ? `${rating} / 5` : 'بدون تقييم'}</span>
+                </div>
+              </Field>
+            )}
             {req.unit_blocked ? <p className="small muted">ستعود الوحدة «متاحة» تلقائياً.</p> : null}
           </>
         ) : (
@@ -183,7 +195,7 @@ export function MaintenanceDetailPage() {
           <div><dt>التصنيف</dt><dd>{MAINT_CATEGORIES[m.category as keyof typeof MAINT_CATEGORIES]}</dd></div>
           <div><dt>المُبلِّغ</dt><dd>{m.reported_by ?? m.tenant_name ?? '—'}</dd></div>
           <div><dt>المسؤول الداخلي</dt><dd>{m.assigned_name ?? '—'}</dd></div>
-          <div><dt>المورد / الفني</dt><dd>{m.vendor_id ? (can('vendors.view') ? <Link to={'/vendors/' + m.vendor_id}>{m.vendor_name}</Link> : m.vendor_name) : '—'}</dd></div>
+          <div><dt>المورد / الفني</dt><dd>{m.vendor_id ? (can('vendors.view') ? <Link to={'/vendors/' + m.vendor_id}>{m.vendor_name}</Link> : m.vendor_name) : '—'}{m.vendor_rating ? <span className="small muted"> · التقييم <span className="num">{m.vendor_rating}/5</span></span> : null}</dd></div>
           <div><dt>الموعد المجدول</dt><dd className="num">{m.scheduled_date ?? '—'}</dd></div>
         </dl>
         {m.description && <p style={{ marginTop: '.8rem', whiteSpace: 'pre-wrap' }}>{m.description}</p>}

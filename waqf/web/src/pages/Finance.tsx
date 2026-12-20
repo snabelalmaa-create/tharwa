@@ -17,6 +17,8 @@ const BANK = ['bank_transfer', 'deposit', 'card'];
 
 export function expenseState(e: any): { label: string; cls: string } {
   if (e.voided_at) return { label: 'ملغي', cls: 'c-slate' };
+  if (e.approval_status === 'pending') return { label: 'بانتظار الاعتماد', cls: 'c-purple' };
+  if (e.approval_status === 'rejected') return { label: 'مرفوض', cls: 'c-slate' };
   if (e.paid_halalas >= e.amount_halalas) return { label: 'مدفوع', cls: 'c-green' };
   if (e.paid_halalas > 0) return { label: 'مدفوع جزئياً', cls: 'c-yellow' };
   return { label: 'غير مدفوع', cls: 'c-red' };
@@ -59,8 +61,13 @@ export function ExpenseForm({ preset, onClose, onSaved }: { preset?: { maintenan
     invoice_number: '', amount: '', vat: '', notes: '', paid: true, paid_on: today, method: 'cash', cash_account_id: 'cash_main', reference: '',
   });
   const s = useSubmit(() => {});
+  const { can } = useApp();
+  const alerts = useFetch<{ expense_approval_threshold_halalas: number }>('/settings/alerts');
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const amount = parseSAR(f.amount);
+  const threshold = alerts.data?.expense_approval_threshold_halalas ?? 0;
+  const needsApproval = threshold > 0 && amount !== null && amount > threshold && !can('expenses.approve');
+  useEffect(() => { if (needsApproval && f.paid) setF((x) => ({ ...x, paid: false })); }, [needsApproval, f.paid]);
   const vat = parseSAR(f.vat || '0');
   const defaultAcc = accs.data?.accounts.find((a) => preset?.maintenance_id ? a.system_key === 'exp_maintenance' : false)?.id;
   useEffect(() => { if (defaultAcc) setF((x) => ({ ...x, account_id: x.account_id || defaultAcc })); }, [defaultAcc]);
@@ -76,7 +83,7 @@ export function ExpenseForm({ preset, onClose, onSaved }: { preset?: { maintenan
             description: f.description, invoice_number: f.invoice_number, amount_halalas: amount, vat_halalas: vat, notes: f.notes,
             payment: f.paid ? { paid_on: f.paid_on, method: f.method, cash_account_id: f.cash_account_id, reference: f.reference } : null,
           });
-          toast('تم تسجيل المصروف وترحيله محاسبياً');
+          toast(r.approval_status === 'pending' ? 'تم تسجيل المصروف وإحالته للاعتماد؛ لا يُرحّل ولا يُدفع قبل اعتماده' : 'تم تسجيل المصروف وترحيله محاسبياً');
           onSaved(r.id);
         });
       }}>
@@ -109,7 +116,8 @@ export function ExpenseForm({ preset, onClose, onSaved }: { preset?: { maintenan
           )}
           <Field label="ملاحظات" span={preset?.maintenance_id ? 2 : 1}><input value={f.notes} onChange={set('notes')} /></Field>
         </div>
-        <div style={{ margin: '1rem 0 .6rem' }}>
+        {needsApproval && <div className="alert alert-info" style={{ marginTop: '1rem' }}><div>المبلغ يتجاوز حد الاعتماد ({formatSAR(threshold)})؛ سيُسجل آجلاً بانتظار اعتماد صاحب الصلاحية، ثم يُصرف بعد الاعتماد.</div></div>}
+        <div style={{ margin: '1rem 0 .6rem', display: needsApproval ? 'none' : undefined }}>
           <Segmented value={f.paid ? 'paid' : 'credit'} onChange={(v) => setF({ ...f, paid: v === 'paid' })} options={[{ value: 'paid', label: 'مدفوع الآن (سند صرف)' }, { value: 'credit', label: 'آجل (ذمة للمورد)' }]} />
         </div>
         {f.paid && (
@@ -197,7 +205,7 @@ export function ExpensesPage() {
           <select className="input" style={{ width: 'auto' }} value={f.vendor_id} onChange={(e) => setF({ ...f, vendor_id: e.target.value })}>
             <option value="">كل الموردين</option>{vendors.data?.vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
-          <Segmented value={f.status} onChange={(v) => setF({ ...f, status: v })} options={[{ value: '', label: 'السارية' }, { value: 'unpaid', label: 'غير المدفوعة' }, { value: 'paid', label: 'المدفوعة' }, { value: 'voided', label: 'الملغاة' }]} />
+          <Segmented value={f.status} onChange={(v) => setF({ ...f, status: v })} options={[{ value: '', label: 'السارية' }, { value: 'pending', label: 'بانتظار الاعتماد' }, { value: 'unpaid', label: 'غير المدفوعة' }, { value: 'paid', label: 'المدفوعة' }, { value: 'rejected', label: 'المرفوضة' }, { value: 'voided', label: 'الملغاة' }]} />
         </div>
         <ErrorBox error={error} />
         {loading && !data ? <Loading /> : !list.length ? <Empty icon="wallet" title="لا توجد مصروفات">{can('expenses.create') && 'سجّل أول مصروف من زر «مصروف جديد».'}</Empty> : (
@@ -234,7 +242,7 @@ export function ExpenseDetailPage() {
   const nav = useNavigate();
   const toast = useToast();
   const { data, error, loading, reload } = useFetch<any>(`/expenses/${id}`);
-  const [modal, setModal] = useState<null | 'pay' | 'void' | { voidPayment: any }>(null);
+  const [modal, setModal] = useState<null | 'pay' | 'void' | 'approve' | 'reject' | { voidPayment: any }>(null);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   if (!data) return null;
@@ -246,9 +254,16 @@ export function ExpenseDetailPage() {
         title={<span className="row">مصروف <span className="num">{e.expense_number}</span><span className={`badge ${st.cls}`}>{st.label}</span></span>}
         subtitle={e.description}
         actions={<>
-          {can('expenses.create') && !e.voided_at && e.remaining_halalas > 0 && <Button variant="primary" icon="wallet" onClick={() => setModal('pay')}>سند صرف</Button>}
-          {can('expenses.approve') && !e.voided_at && <Button variant="ghost" icon="x" onClick={() => setModal('void')}>إلغاء المصروف</Button>}
+          {can('expenses.approve') && !e.voided_at && e.approval_status === 'pending' && <>
+            <Button variant="primary" icon="check" onClick={() => setModal('approve')}>اعتماد</Button>
+            <Button variant="danger" icon="x" onClick={() => setModal('reject')}>رفض</Button>
+          </>}
+          {can('expenses.create') && !e.voided_at && e.approval_status === 'approved' && e.remaining_halalas > 0 && <Button variant="primary" icon="wallet" onClick={() => setModal('pay')}>سند صرف</Button>}
+          {can('expenses.approve') && !e.voided_at && e.approval_status !== 'rejected' && <Button variant="ghost" icon="x" onClick={() => setModal('void')}>إلغاء المصروف</Button>}
         </>} />
+      {e.approval_status === 'pending' && !e.voided_at && <div className="alert alert-info"><div>هذا المصروف بانتظار اعتماد صاحب الصلاحية؛ لا يُرحّل محاسبياً ولا يمكن صرفه قبل الاعتماد. سجّله {e.created_by_name}.</div></div>}
+      {e.approval_status === 'rejected' && <div className="alert alert-error"><div>رُفض بواسطة {e.approved_by_name} بتاريخ <span className="num">{fmtDateTime(e.approved_at)}</span>. السبب: {e.approval_note}. لم يُرحّل ولا يُصرف.</div></div>}
+      {e.approval_status === 'approved' && e.approved_by_name && e.approved_by !== e.created_by && <div className="alert alert-success no-print"><div>اعتمده {e.approved_by_name} بتاريخ <span className="num">{fmtDateTime(e.approved_at)}</span>{e.approval_note ? ` – ${e.approval_note}` : ''}.</div></div>}
       {e.voided_at && <div className="alert alert-error"><div>أُلغي بتاريخ <span className="num">{fmtDateTime(e.voided_at)}</span> بواسطة {e.voided_by_name}. السبب: {e.void_reason}. أُلغيت معه سندات الصرف وعُكست قيوده.</div></div>}
       <div className="stats stats-4">
         <Stat label="المبلغ" value={<span className="num">{formatSAR(e.amount_halalas, false)}</span>} hint={`ر.س · منها ضريبة ${formatSAR(e.vat_halalas, false)}`} icon="receipt" />
@@ -286,6 +301,10 @@ export function ExpenseDetailPage() {
       </Card>
       {can('files.view') && <div className="mt"><Attachments entity="expense" entityId={e.id} files={data.files} canUpload={can('files.create') && can('expenses.create')} onChange={reload} title="الفاتورة والمرفقات" /></div>}
       {modal === 'pay' && <PayModal e={e} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />}
+      {modal === 'approve' && <Confirm title={`اعتماد المصروف ${e.expense_number}`} confirmLabel="اعتماد" message={<>سيُعتمد المصروف بمبلغ <b className="num">{formatSAR(e.amount_halalas)}</b> ويُرحّل محاسبياً ويصبح قابلاً للصرف. القرار نهائي ويُسجل باسمك.</>}
+        onClose={() => setModal(null)} onConfirm={async () => { await api.post(`/expenses/${e.id}/decision`, { decision: 'approved' }); toast('تم اعتماد المصروف'); setModal(null); reload(); }} />}
+      {modal === 'reject' && <ReasonModal danger title={`رفض المصروف ${e.expense_number}`} confirmLabel="رفض" note="المرفوض لا يُرحّل ولا يُصرف، ويبقى رقمه محجوزاً في السجل. القرار نهائي."
+        onClose={() => setModal(null)} onSubmit={async (note) => { await api.post(`/expenses/${e.id}/decision`, { decision: 'rejected', note }); toast('تم رفض المصروف'); setModal(null); reload(); }} />}
       {modal === 'void' && <ReasonModal danger title={`إلغاء المصروف ${e.expense_number}`} confirmLabel="إلغاء المصروف" note="لا يُحذف المصروف؛ يُلغى مع كل سندات صرفه ويُعكس قيده المحاسبي، ويبقى الرقم محجوزاً."
         onClose={() => setModal(null)} onSubmit={async (reason) => { await api.post(`/expenses/${e.id}/void`, { reason }); toast('تم إلغاء المصروف'); setModal(null); reload(); }} />}
       {modal && typeof modal === 'object' && <ReasonModal danger title={`إلغاء سند الصرف ${modal.voidPayment.payment_number}`} confirmLabel="إلغاء السند" note="يعود المبلغ مستحقاً للمورد ويُعكس القيد."

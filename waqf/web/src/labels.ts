@@ -13,10 +13,15 @@ export const FIELD_LABELS: Record<string, string> = {
 export const ACTION_LABELS: Record<string, string> = {
   create: 'إضافة', update: 'تعديل', delete: 'حذف', archive: 'أرشفة', restore: 'استعادة', upload: 'رفع ملف', delete_file: 'حذف ملف', login: 'تسجيل دخول',
   login_failed: 'محاولة دخول فاشلة', setup: 'تهيئة النظام', change_password: 'تغيير كلمة المرور', reset_password: 'إعادة تعيين كلمة المرور', export: 'تصدير',
+  approve: 'اعتماد', reject: 'رفض', void: 'إلغاء', pay: 'سداد', reverse: 'قيد عكسي', status: 'تغيير حالة', comment: 'تعليق', complete: 'إنجاز',
+  cancel_charge: 'إلغاء استحقاق', extend: 'تمديد عقد', rent_change: 'تعديل القيمة', move_out: 'إخلاء',
 };
 
 export const ENTITY_LABELS: Record<string, string> = {
   unit: 'وحدة', floor: 'دور', property: 'مبنى', user: 'مستخدم', role: 'دور صلاحيات', settings: 'الإعدادات', backup: 'نسخ احتياطي',
+  tenant: 'مستأجر', contract: 'عقد', receipt: 'سند قبض', cash_account: 'صندوق/حساب بنكي', expense: 'مصروف', expense_payment: 'سند صرف',
+  vendor: 'مورد', maintenance: 'طلب صيانة', deposit: 'تأمين', account: 'حساب محاسبي', journal_entry: 'قيد يومية', governance: 'سجل حوكمة',
+  report: 'تقرير', audit: 'سجل التدقيق',
 };
 
 export function fmtValue(key: string, v: unknown): string {
@@ -32,8 +37,9 @@ export function fmtValue(key: string, v: unknown): string {
 
 /** يعرض الفرق بين القيم السابقة والجديدة بصيغة مقروءة. */
 export function describeChange(beforeJson: string | null, afterJson: string | null): { field: string; from: string; to: string }[] {
-  const b = beforeJson ? JSON.parse(beforeJson) : {};
-  const a = afterJson ? JSON.parse(afterJson) : {};
-  if (!beforeJson) return [];
-  return Object.keys(a).map((k) => ({ field: FIELD_LABELS[k] ?? k, from: fmtValue(k, b[k]), to: fmtValue(k, a[k]) }));
+  const obj = (j: string | null) => { try { const v = j ? JSON.parse(j) : null; return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
+  const b = obj(beforeJson);
+  const a = obj(afterJson);
+  if (!b || !a) return [];
+  return Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => ({ field: FIELD_LABELS[k] ?? k, from: fmtValue(k, b[k]), to: fmtValue(k, a[k]) }));
 }
