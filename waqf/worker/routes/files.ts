@@ -1,0 +1,105 @@
+import { Hono } from 'hono';
+import type { AppEnv, AppContext } from '../types';
+import { can, requirePerm } from '../lib/auth';
+import { sha256Hex, uuid } from '../lib/crypto';
+import { badRequest, forbidden, notFound } from '../lib/http';
+import { auditStmt, nowIso } from '../lib/db';
+
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+const SIGNATURES: { mime: string; test: (b: Uint8Array) => boolean; image: boolean }[] = [
+  { mime: 'image/jpeg', image: true, test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { mime: 'image/png', image: true, test: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
+  { mime: 'image/webp', image: true, test: (b) => String.fromCharCode(...b.slice(0, 4)) === 'RIFF' && String.fromCharCode(...b.slice(8, 12)) === 'WEBP' },
+  { mime: 'application/pdf', image: false, test: (b) => String.fromCharCode(...b.slice(0, 5)) === '%PDF-' },
+];
+
+/** يتحقق من نوع الملف من محتواه الفعلي (وليس من الاسم أو ترويسة المتصفح). */
+export function sniff(bytes: Uint8Array): { mime: string; image: boolean } | null {
+  const s = SIGNATURES.find((x) => x.test(bytes));
+  return s ? { mime: s.mime, image: s.image } : null;
+}
+
+const ENTITY_TABLES: Record<string, { table: string; perm: string }> = {
+  unit: { table: 'units', perm: 'units' },
+  property: { table: 'properties', perm: 'building' },
+};
+
+export async function readUpload(c: AppContext, opts: { imagesOnly?: boolean } = {}) {
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get('file');
+  if (!form || !file || typeof file === 'string') throw badRequest('لم يتم إرفاق ملف');
+  if (file.size === 0) throw badRequest('الملف فارغ');
+  if (file.size > MAX_FILE_BYTES) throw badRequest('حجم الملف يتجاوز 10 ميجابايت');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = sniff(bytes);
+  if (!kind) throw badRequest('نوع الملف غير مدعوم (المسموح: JPG, PNG, WEBP, PDF)');
+  if (opts.imagesOnly && !kind.image) throw badRequest('يجب أن يكون الملف صورة');
+  const filename = (file.name || 'file').replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 150);
+  return { form, bytes, mime: kind.mime, image: kind.image, filename, sha: await sha256Hex(bytes) };
+}
+
+export const files = new Hono<AppEnv>();
+
+files.post('/', requirePerm('files.create'), async (c) => {
+  const up = await readUpload(c);
+  const entity = String(up.form.get('entity') ?? '');
+  const entityId = String(up.form.get('entity_id') ?? '');
+  const category = up.form.get('category') === 'photo' ? 'photo' : 'document';
+  const def = ENTITY_TABLES[entity];
+  if (!def) throw badRequest('نوع الكيان غير صحيح');
+  if (!can(c, `${def.perm}.update`)) throw forbidden();
+  if (category === 'photo' && !up.image) throw badRequest('الصور يجب أن تكون JPG أو PNG أو WEBP');
+  if (!(await c.env.DB.prepare(`SELECT 1 FROM ${def.table} WHERE id = ?`).bind(entityId).first())) throw notFound();
+  const id = uuid();
+  const key = `${entity}/${entityId}/${id}`;
+  await c.env.FILES.put(key, up.bytes, { httpMetadata: { contentType: up.mime }, customMetadata: { filename: encodeURIComponent(up.filename) } });
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO files (id, r2_key, entity, entity_id, category, filename, mime_type, size_bytes, sha256, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(id, key, entity, entityId, category, up.filename, up.mime, up.bytes.byteLength, up.sha, c.get('user').id),
+      auditStmt(c, { action: 'upload', entity, entityId, summary: `رفع ملف: ${up.filename}`, after: { file_id: id, category, size: up.bytes.byteLength } }),
+    ]);
+  } catch (e) {
+    await c.env.FILES.delete(key); // لا نترك ملفاً يتيماً
+    throw e;
+  }
+  return c.json({ id }, 201);
+});
+
+export function serveObject(obj: R2ObjectBody, mime: string, filename: string, image: boolean) {
+  return new Response(obj.body, {
+    headers: {
+      'Content-Type': mime,
+      'Content-Disposition': `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Cache-Control': 'private, max-age=300',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    },
+  });
+}
+
+files.get('/:id', requirePerm('files.view'), async (c) => {
+  const f = await c.env.DB.prepare('SELECT * FROM files WHERE id = ? AND deleted_at IS NULL').bind(c.req.param('id')).first<any>();
+  if (!f) throw notFound('الملف');
+  const def = ENTITY_TABLES[f.entity];
+  if (def && !can(c, `${def.perm}.view`)) throw forbidden();
+  const obj = await c.env.FILES.get(f.r2_key);
+  if (!obj) throw notFound('الملف');
+  return serveObject(obj, f.mime_type, f.filename, f.mime_type.startsWith('image/'));
+});
+
+/** حذف منطقي: يُخفى الملف ويبقى محفوظاً للاسترجاع والتدقيق. */
+files.delete('/:id', requirePerm('files.delete'), async (c) => {
+  const id = c.req.param('id');
+  const f = await c.env.DB.prepare('SELECT * FROM files WHERE id = ? AND deleted_at IS NULL').bind(id).first<any>();
+  if (!f) throw notFound('الملف');
+  const def = ENTITY_TABLES[f.entity];
+  if (!def || !can(c, `${def.perm}.update`)) throw forbidden();
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE files SET deleted_at = ?, deleted_by = ? WHERE id = ? AND deleted_at IS NULL').bind(nowIso(), c.get('user').id, id),
+    auditStmt(c, { action: 'delete_file', entity: f.entity, entityId: f.entity_id, summary: `حذف ملف: ${f.filename}`, before: { file_id: id } }),
+  ]);
+  return c.json({ ok: true });
+});

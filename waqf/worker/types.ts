@@ -1,0 +1,27 @@
+import type { Context } from 'hono';
+
+export interface Env {
+  DB: D1Database;
+  FILES: R2Bucket;
+  ASSETS?: Fetcher;
+  /** رمز التهيئة الأولى لإنشاء مدير النظام – يُضبط كـ secret ولا يوضع في الكود. */
+  SETUP_TOKEN?: string;
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  full_name: string;
+  role_id: string;
+  role_code: string;
+  role_name: string;
+  must_change_password: number;
+  sessionId: string;
+}
+
+export type AppEnv = {
+  Bindings: Env;
+  Variables: { user: AuthUser; perms: Set<string> };
+};
+
+export type AppContext = Context<AppEnv>;
