@@ -11,6 +11,10 @@ import { audit, backup, dashboard } from './routes/system';
 import { tenants } from './routes/tenants';
 import { charges, contracts } from './routes/contracts';
 import { cashAccounts, receipts } from './routes/receipts';
+import { accounting } from './routes/accounting';
+import { deposits, expenses, vendors } from './routes/finance';
+import { maintenance } from './routes/maintenance';
+import { syncLedger } from './lib/ledger';
 
 const app = new Hono<AppEnv>();
 
@@ -47,6 +51,11 @@ secured.route('/contracts', contracts);
 secured.route('/charges', charges);
 secured.route('/receipts', receipts);
 secured.route('/cash-accounts', cashAccounts);
+secured.route('/accounting', accounting);
+secured.route('/vendors', vendors);
+secured.route('/expenses', expenses);
+secured.route('/deposits', deposits);
+secured.route('/maintenance', maintenance);
 secured.route('/audit', audit);
 secured.route('/dashboard', dashboard);
 secured.route('/backup', backup);
@@ -65,6 +74,10 @@ app.onError((err, c) => {
 export default {
   fetch(req: Request, env: Env, ctx: ExecutionContext) {
     return app.fetch(req, env, ctx);
+  },
+  // مهمة يومية (00:05 بتوقيت الرياض): ترحيل استحقاقات اليوم آلياً حتى دون فتح النظام
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(syncLedger(env, { limit: 500 }).then((r) => console.log('ledger sync', JSON.stringify(r))));
   },
 } satisfies ExportedHandler<Env>;
 

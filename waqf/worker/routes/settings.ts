@@ -6,6 +6,7 @@ import { uuid } from '../lib/crypto';
 import { notFound, parseBody, reqText } from '../lib/http';
 import { auditStmt, nowIso } from '../lib/db';
 import { readUpload, serveObject } from './files';
+import { loadObject, prepareStore } from '../lib/storage';
 
 const PUBLIC_KEYS = ['system_name', 'waqf_name', 'primary_color', 'accent_color', 'logo_file_id'] as const;
 
@@ -34,9 +35,9 @@ publicRoutes.get('/logo', async (c) => {
   if (!s.logo_file_id) throw notFound('الشعار');
   const f = await c.env.DB.prepare("SELECT * FROM files WHERE id = ? AND category = 'logo'").bind(s.logo_file_id).first<any>();
   if (!f) throw notFound('الشعار');
-  const obj = await c.env.FILES.get(f.r2_key);
-  if (!obj) throw notFound('الشعار');
-  return serveObject(obj, f.mime_type, f.filename, true);
+  const body = await loadObject(c.env, f.storage, f.r2_key);
+  if (!body) throw notFound('الشعار');
+  return serveObject(body, f.mime_type, f.filename, true);
 });
 
 export const settings = new Hono<AppEnv>();
@@ -64,12 +65,13 @@ settings.post('/logo', requirePerm('settings.update'), async (c) => {
   if (up.bytes.byteLength > 2 * 1024 * 1024) return c.json({ error: 'حجم الشعار يجب ألا يتجاوز 2 ميجابايت' }, 400);
   const id = uuid();
   const key = `settings/logo/${id}`;
-  await c.env.FILES.put(key, up.bytes, { httpMetadata: { contentType: up.mime } });
+  const store = await prepareStore(c.env, key, up.bytes, up.mime);
   const before = await readSettings(c.env.DB);
   await c.env.DB.batch([
+    ...store.stmts,
     c.env.DB.prepare(
-      `INSERT INTO files (id, r2_key, entity, entity_id, category, filename, mime_type, size_bytes, sha256, uploaded_by) VALUES (?, ?, 'settings', 'logo', 'logo', ?, ?, ?, ?, ?)`,
-    ).bind(id, key, up.filename, up.mime, up.bytes.byteLength, up.sha, c.get('user').id),
+      `INSERT INTO files (id, r2_key, storage, entity, entity_id, category, filename, mime_type, size_bytes, sha256, uploaded_by) VALUES (?, ?, ?, 'settings', 'logo', 'logo', ?, ?, ?, ?, ?)`,
+    ).bind(id, key, store.kind, up.filename, up.mime, up.bytes.byteLength, up.sha, c.get('user').id),
     c.env.DB.prepare("UPDATE settings SET value = ?, updated_at = ?, updated_by = ? WHERE key = 'logo_file_id'").bind(id, nowIso(), c.get('user').id),
     auditStmt(c, { action: 'update', entity: 'settings', entityId: 'logo', summary: 'تغيير شعار النظام', before: { logo_file_id: before.logo_file_id }, after: { logo_file_id: id } }),
   ]);

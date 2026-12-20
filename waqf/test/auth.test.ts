@@ -39,7 +39,7 @@ describe('التهيئة وتسجيل الدخول', () => {
     const row = await (env as any).DB.prepare('SELECT COUNT(*) AS n FROM sessions WHERE id = ?').bind(token).first();
     expect(row.n).toBe(0); // الرمز الخام غير مخزن
     const pw = await (env as any).DB.prepare("SELECT password_hash FROM users WHERE username = 'admin'").first();
-    expect(pw.password_hash.startsWith('pbkdf2$100000$')).toBe(true);
+    expect(pw.password_hash.startsWith('pbkdf2$50000$')).toBe(true);
   });
 
   it('يرفض كلمة المرور الخاطئة ويقفل الحساب بعد 5 محاولات', async () => {

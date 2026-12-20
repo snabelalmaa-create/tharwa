@@ -16,11 +16,10 @@
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "FILES",
-      "bucket_name": "waqf-files"
-    }
-  ],
+  // الخطة المجانية: الملفات تُحفظ داخل D1 (حد 5 ميجابايت للملف) لأن R2 يتطلب بطاقة دفع.
+  // لاحقاً، لتفعيل R2 (10 ميجابايت للملف) أضف:
+  // "r2_buckets": [{ "binding": "FILES", "bucket_name": "waqf-files" }],
+  // الملفات المحفوظة سابقاً في D1 تبقى مقروءة (عمود storage لكل ملف).
+  "triggers": { "crons": ["5 21 * * *"] },
   "observability": { "enabled": true }
 }

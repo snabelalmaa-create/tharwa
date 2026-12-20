@@ -178,7 +178,12 @@ cashAccounts.post('/', requirePerm('settings.update'), async (c) => {
   const id = uuid();
   try {
     await c.env.DB.batch([
-      c.env.DB.prepare('INSERT INTO cash_accounts (id, name, kind, bank_name, iban, is_active) VALUES (?, ?, ?, ?, ?, ?)').bind(id, body.name, body.kind, body.bank_name ?? null, body.iban ?? null, body.is_active ? 1 : 0),
+      // كل صندوق/حساب بنكي يقابله حساب نقدية في دليل الحسابات (الرقم التالي تحت 11)
+      c.env.DB.prepare(
+        `INSERT INTO accounts (id, code, name, type, parent_id, is_group)
+         VALUES (?, (SELECT CAST(COALESCE(MAX(CAST(code AS INTEGER)), 1100) + 1 AS TEXT) FROM accounts WHERE parent_id = 'acc_11'), ?, 'asset', 'acc_11', 0)`,
+      ).bind(`acc_ca_${id}`, body.name),
+      c.env.DB.prepare('INSERT INTO cash_accounts (id, name, kind, bank_name, iban, is_active, gl_account_id) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, body.name, body.kind, body.bank_name ?? null, body.iban ?? null, body.is_active ? 1 : 0, `acc_ca_${id}`),
       auditStmt(c, { action: 'create', entity: 'cash_account', entityId: id, summary: `إضافة ${body.kind === 'bank' ? 'حساب بنكي' : 'صندوق'}: ${body.name}`, after: body }),
     ]);
   } catch (e) {
@@ -193,12 +198,16 @@ cashAccounts.put('/:id', requirePerm('settings.update'), async (c) => {
   const before = await c.env.DB.prepare('SELECT * FROM cash_accounts WHERE id = ?').bind(id).first<any>();
   if (!before) throw notFound('الحساب');
   if (before.kind !== body.kind) {
-    const used = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts WHERE cash_account_id = ?').bind(id).first<{ n: number }>();
+    const used = await c.env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM receipts WHERE cash_account_id = ?1) + (SELECT COUNT(*) FROM expense_payments WHERE cash_account_id = ?1)
+            + (SELECT COUNT(*) FROM deposit_transactions WHERE cash_account_id = ?1) AS n`,
+    ).bind(id).first<{ n: number }>();
     if (used?.n) throw conflict('لا يمكن تغيير نوع حساب عليه عمليات');
   }
   try {
     await c.env.DB.batch([
       c.env.DB.prepare('UPDATE cash_accounts SET name = ?, kind = ?, bank_name = ?, iban = ?, is_active = ? WHERE id = ?').bind(body.name, body.kind, body.bank_name ?? null, body.iban ?? null, body.is_active ? 1 : 0, id),
+      c.env.DB.prepare('UPDATE accounts SET name = ? WHERE id = (SELECT gl_account_id FROM cash_accounts WHERE id = ?)').bind(body.name, id),
       auditStmt(c, { action: 'update', entity: 'cash_account', entityId: id, summary: `تعديل الحساب ${before.name}`, before, after: body }),
     ]);
   } catch (e) {

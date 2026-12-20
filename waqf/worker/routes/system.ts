@@ -125,7 +125,7 @@ export const backup = new Hono<AppEnv>();
 
 /** تصدير بيانات الأعمال بصيغة JSON (دون كلمات المرور والجلسات). */
 backup.get('/export', requirePerm('backup.export'), async (c) => {
-  const tables = ['settings', 'roles', 'role_permissions', 'user_permission_overrides', 'properties', 'floors', 'units', 'files', 'cash_accounts', 'tenants', 'tenant_notes', 'contracts', 'contract_events', 'charges', 'receipts', 'receipt_allocations', 'sequences', 'audit_log'];
+  const tables = ['settings', 'roles', 'role_permissions', 'user_permission_overrides', 'properties', 'floors', 'units', 'files', 'cash_accounts', 'tenants', 'tenant_notes', 'contracts', 'contract_events', 'charges', 'receipts', 'receipt_allocations', 'accounts', 'journal_entries', 'journal_lines', 'vendors', 'expenses', 'expense_payments', 'deposit_transactions', 'maintenance_requests', 'maintenance_updates', 'sequences', 'audit_log'];
   const res = await c.env.DB.batch([
     ...tables.map((t) => c.env.DB.prepare(`SELECT * FROM ${t}`)),
     c.env.DB.prepare('SELECT id, username, full_name, email, phone, role_id, is_active, created_at, updated_at FROM users'),
@@ -135,7 +135,7 @@ backup.get('/export', requirePerm('backup.export'), async (c) => {
   data.users = res[tables.length].results;
   await auditStmt(c, { action: 'export', entity: 'backup', summary: 'تصدير نسخة احتياطية من البيانات' }).run();
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  return new Response(JSON.stringify({ format: 'waqf-backup', version: 1, exported_at: new Date().toISOString(), data }, null, 1), {
+  return new Response(JSON.stringify({ format: 'waqf-backup', version: 2, exported_at: new Date().toISOString(), data }, null, 1), {
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="waqf-backup-${stamp}.json"`, 'Cache-Control': 'no-store' },
   });
 });

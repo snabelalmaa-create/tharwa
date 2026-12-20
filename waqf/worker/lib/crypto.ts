@@ -1,6 +1,7 @@
 // تجزئة كلمات المرور (PBKDF2-SHA256) ورموز الجلسات – عبر WebCrypto.
 
-const ITERATIONS = 100_000; // الحد الأعلى المدعوم في بيئة Workers
+// 50,000 تكرار ≈ 9 ملّي‌ثانية: ضمن حد المعالجة في خطة Workers المجانية (10ms). عدد التكرارات يُحفظ مع كل تجزئة، فتبقى التجزئات القديمة صالحة.
+const ITERATIONS = 50_000;
 const enc = new TextEncoder();
 
 function b64(bytes: ArrayBuffer | Uint8Array): string {

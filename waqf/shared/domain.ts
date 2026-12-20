@@ -80,3 +80,22 @@ export function chargeStateOf(ch: { status: string; amount_halalas: number; paid
 
 export const PAYMENT_METHODS = { cash: 'نقدي', bank_transfer: 'تحويل بنكي', deposit: 'إيداع', card: 'شبكة (مدى/بطاقة)', other: 'أخرى' } as const;
 export type PaymentMethod = keyof typeof PAYMENT_METHODS;
+
+// ---------------------------------------------------------------------------
+// الصيانة
+// ---------------------------------------------------------------------------
+export const MAINT_CATEGORIES = {
+  plumbing: 'سباكة', electrical: 'كهرباء', ac: 'تكييف', carpentry: 'نجارة', painting: 'دهان',
+  cleaning: 'نظافة', elevator: 'مصاعد', other: 'أخرى',
+} as const;
+export const MAINT_PRIORITIES = { low: 'منخفضة', normal: 'عادية', high: 'عالية', urgent: 'عاجلة' } as const;
+export const MAINT_STATUSES = { open: 'جديد', in_progress: 'قيد التنفيذ', on_hold: 'معلّق', completed: 'مكتمل', cancelled: 'ملغي' } as const;
+export type MaintStatus = keyof typeof MAINT_STATUSES;
+/** الانتقالات المسموحة لحالة طلب الصيانة. */
+export const MAINT_TRANSITIONS: Record<MaintStatus, MaintStatus[]> = {
+  open: ['in_progress', 'on_hold', 'completed', 'cancelled'],
+  in_progress: ['on_hold', 'completed', 'cancelled'],
+  on_hold: ['in_progress', 'completed', 'cancelled'],
+  completed: [],
+  cancelled: [],
+};

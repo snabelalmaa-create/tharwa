@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 
 export interface Env {
   DB: D1Database;
-  FILES: R2Bucket;
+  FILES?: R2Bucket; // اختياري: بدونه تُحفظ الملفات في D1
   ASSETS?: Fetcher;
   /** رمز التهيئة الأولى لإنشاء مدير النظام – يُضبط كـ secret ولا يوضع في الكود. */
   SETUP_TOKEN?: string;

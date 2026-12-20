@@ -4,8 +4,7 @@ import { can, requirePerm } from '../lib/auth';
 import { sha256Hex, uuid } from '../lib/crypto';
 import { badRequest, forbidden, notFound } from '../lib/http';
 import { auditStmt, nowIso } from '../lib/db';
-
-export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+import { loadObject, maxFileBytes, prepareStore } from '../lib/storage';
 
 const SIGNATURES: { mime: string; test: (b: Uint8Array) => boolean; image: boolean }[] = [
   { mime: 'image/jpeg', image: true, test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
@@ -33,7 +32,8 @@ export async function readUpload(c: AppContext, opts: { imagesOnly?: boolean } =
   const file = form?.get('file');
   if (!form || !file || typeof file === 'string') throw badRequest('لم يتم إرفاق ملف');
   if (file.size === 0) throw badRequest('الملف فارغ');
-  if (file.size > MAX_FILE_BYTES) throw badRequest('حجم الملف يتجاوز 10 ميجابايت');
+  const max = maxFileBytes(c.env);
+  if (file.size > max) throw badRequest(`حجم الملف يتجاوز ${max / 1024 / 1024} ميجابايت`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kind = sniff(bytes);
   if (!kind) throw badRequest('نوع الملف غير مدعوم (المسموح: JPG, PNG, WEBP, PDF)');
@@ -56,23 +56,24 @@ files.post('/', requirePerm('files.create'), async (c) => {
   if (!(await c.env.DB.prepare(`SELECT 1 FROM ${def.table} WHERE id = ?`).bind(entityId).first())) throw notFound();
   const id = uuid();
   const key = `${entity}/${entityId}/${id}`;
-  await c.env.FILES.put(key, up.bytes, { httpMetadata: { contentType: up.mime }, customMetadata: { filename: encodeURIComponent(up.filename) } });
+  const store = await prepareStore(c.env, key, up.bytes, up.mime);
   try {
     await c.env.DB.batch([
+      ...store.stmts,
       c.env.DB.prepare(
-        `INSERT INTO files (id, r2_key, entity, entity_id, category, filename, mime_type, size_bytes, sha256, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(id, key, entity, entityId, category, up.filename, up.mime, up.bytes.byteLength, up.sha, c.get('user').id),
+        `INSERT INTO files (id, r2_key, storage, entity, entity_id, category, filename, mime_type, size_bytes, sha256, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(id, key, store.kind, entity, entityId, category, up.filename, up.mime, up.bytes.byteLength, up.sha, c.get('user').id),
       auditStmt(c, { action: 'upload', entity, entityId, summary: `رفع ملف: ${up.filename}`, after: { file_id: id, category, size: up.bytes.byteLength } }),
     ]);
   } catch (e) {
-    await c.env.FILES.delete(key); // لا نترك ملفاً يتيماً
+    await store.rollback(); // لا نترك ملفاً يتيماً
     throw e;
   }
   return c.json({ id }, 201);
 });
 
-export function serveObject(obj: R2ObjectBody, mime: string, filename: string, image: boolean) {
-  return new Response(obj.body, {
+export function serveObject(body: BodyInit, mime: string, filename: string, image: boolean) {
+  return new Response(body, {
     headers: {
       'Content-Type': mime,
       'Content-Disposition': `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(filename)}`,
@@ -88,9 +89,9 @@ files.get('/:id', requirePerm('files.view'), async (c) => {
   if (!f) throw notFound('الملف');
   const def = ENTITY_TABLES[f.entity];
   if (def && !can(c, def.view)) throw forbidden();
-  const obj = await c.env.FILES.get(f.r2_key);
-  if (!obj) throw notFound('الملف');
-  return serveObject(obj, f.mime_type, f.filename, f.mime_type.startsWith('image/'));
+  const body = await loadObject(c.env, f.storage, f.r2_key);
+  if (!body) throw notFound('الملف');
+  return serveObject(body, f.mime_type, f.filename, f.mime_type.startsWith('image/'));
 });
 
 /** حذف منطقي: يُخفى الملف ويبقى محفوظاً للاسترجاع والتدقيق. */
