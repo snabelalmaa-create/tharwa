@@ -160,6 +160,9 @@ describe('المصروفات والموردون', () => {
     const gl = await DB().prepare('SELECT a.code, a.name FROM cash_accounts c JOIN accounts a ON a.id = c.gl_account_id WHERE c.id = ?').bind(bank.data.id).first<any>();
     expect(gl.code).toBe('1102');
     expect((await admin.post('/api/expenses', { expense_date: today, account_id: 'acc_5102', description: 'فاتورة كهرباء', amount_halalas: 30_000, payment: { paid_on: today, method: 'bank_transfer', cash_account_id: 'cash_main' } })).status).toBe(400);
+    const noRef = await admin.post('/api/expenses', { expense_date: today, account_id: 'acc_5102', description: 'فاتورة كهرباء', amount_halalas: 30_000, payment: { paid_on: today, method: 'bank_transfer', cash_account_id: bank.data.id } });
+    expect(noRef.status).toBe(400);
+    expect(noRef.data.details.reference).toBeDefined();
     const ok = await admin.post('/api/expenses', { expense_date: today, account_id: 'acc_5102', description: 'فاتورة كهرباء', amount_halalas: 30_000, payment: { paid_on: today, method: 'bank_transfer', cash_account_id: bank.data.id, reference: 'TRX1' } });
     expect(ok.status).toBe(201);
     expect(await bal('acc_ca_' + bank.data.id)).toBe(-30_000);

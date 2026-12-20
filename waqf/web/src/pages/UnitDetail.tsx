@@ -170,7 +170,7 @@ export function UnitDetailPage() {
             <Button variant="primary" icon="upload" loading={uploading} onClick={() => fileInput.current?.click()}>رفع صور أو ملفات</Button>
           </>
         )}>
-          <p className="muted small" style={{ marginBottom: '.8rem' }}>المسموح: JPG, PNG, WEBP, PDF — بحد أقصى 10 ميجابايت للملف. الملفات محفوظة بشكل آمن ولا تُعرض إلا للمستخدمين المصرح لهم.</p>
+          <p className="muted small" style={{ marginBottom: '.8rem' }}>المسموح: JPG, PNG, WEBP, PDF — بحد أقصى 5 ميجابايت للملف (تُضغط الصور تلقائياً قبل الرفع). الملفات محفوظة بشكل آمن ولا تُعرض إلا للمستخدمين المصرح لهم.</p>
           {!data.files.length ? <Empty icon="image" title="لا توجد صور أو مرفقات" /> : (
             <>
               {!!photos.length && (

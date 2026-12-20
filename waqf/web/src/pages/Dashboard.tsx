@@ -42,6 +42,8 @@ export function DashboardPage() {
   const [type, setType] = useState<'' | 'apartment' | 'shop'>('');
   const [year, setYear] = useState(thisYear);
   const { data, error, loading } = useFetch<any>(propertyId ? `/dashboard/summary${qs({ property_id: propertyId, type, year })}` : null);
+  const fin = useFetch<any>(can('accounting.view') ? `/accounting/summary${qs({ from: `${thisYear}-01-01` })}` : null);
+  const maint = useFetch<any>(can('maintenance.view') ? '/maintenance?status=active' : null);
   if (!data) return error ? <ErrorBox error={error} /> : <Loading />;
   const a = data.all as Bucket;
   const k = data.kpis;
@@ -73,7 +75,29 @@ export function DashboardPage() {
             <Stat label="نسبة التحصيل" value={<span className="num">{k.collection_rate_pct === null ? '—' : `${k.collection_rate_pct}%`}</span>} hint={<span className="num">{formatSAR(k.collection_basis.paid_halalas, false)} من {formatSAR(k.collection_basis.due_halalas, false)} · {year}</span>} icon="check" tone="accent" />
           </div>
 
+          {fin.data && (
+            <Card title={<span>الموقف المالي المحاسبي – منذ بداية <span className="num">{thisYear}</span></span>} actions={<Link to="/accounting/reports" className="small">التقارير المالية</Link>} className="mb">
+              <div className="stats stats-4" style={{ marginBottom: 0 }}>
+                <Stat label="الإيرادات المستحقة" value={<span className="num">{formatSAR(fin.data.revenue, false)}</span>} hint="ر.س · أساس الاستحقاق" icon="wallet" tone="green" />
+                <Stat label="المصروفات" value={<span className="num">{formatSAR(fin.data.expenses, false)}</span>} hint="ر.س" icon="receipt" tone="gray" />
+                <Stat label="صافي الفائض" value={<span className="num" style={{ color: fin.data.net < 0 ? 'var(--red)' : undefined }}>{formatSAR(fin.data.net, false)}</span>} hint="ر.س" icon="check" tone="blue" />
+                <Stat label="النقدية والبنوك" value={<span className="num">{formatSAR(fin.data.cash, false)}</span>} hint="ر.س · الرصيد الدفتري" icon="database" />
+                <Stat label="ذمم المستأجرين" value={<span className="num">{formatSAR(fin.data.receivables, false)}</span>} hint="ر.س · مستحق غير محصل" icon="calendar" />
+                <Stat label="إيرادات مقدمة" value={<span className="num">{formatSAR(fin.data.advance, false)}</span>} hint="ر.س · دفعات قبل موعدها" icon="info" />
+                <Stat label="تأمينات المستأجرين" value={<span className="num">{formatSAR(fin.data.deposits, false)}</span>} hint="ر.س · التزام مسترد" icon="shield" />
+                <Stat label="مستحق للموردين" value={<span className="num" style={{ color: fin.data.payables ? 'var(--red)' : undefined }}>{formatSAR(fin.data.payables, false)}</span>} hint="ر.س" icon="alert" tone="gray" />
+              </div>
+            </Card>
+          )}
           <div className="grid grid-2">
+            {maint.data && maint.data.requests.length > 0 && (
+              <Card title={`طلبات صيانة مفتوحة (${maint.data.requests.length})`} pad={false} actions={<Link to="/maintenance" className="small">كل الطلبات</Link>}>
+                <div className="table-wrap"><table className="table compact"><tbody>{maint.data.requests.slice(0, 6).map((m: any) => (
+                  <tr key={m.id}><td className="num"><Link to={'/maintenance/' + m.id}>{m.request_number}</Link></td><td>{m.title}</td><td className="num">{m.unit_number ?? '—'}</td>
+                    <td>{m.priority === 'urgent' ? <span className="badge c-red">عاجلة</span> : m.priority === 'high' ? <span className="badge c-yellow">عالية</span> : null}</td></tr>
+                ))}</tbody></table></div>
+              </Card>
+            )}
             <Card title={`المستحق مقابل المحصل شهرياً – ${year}`} className="span-all">
               <BarChart title="الشهر" data={data.monthly} labelOf={(d) => MONTHS[Number(d.month.slice(5)) - 1]}
                 series={[{ key: 'accrued_halalas', label: 'المستحق (حسب تاريخ الاستحقاق)' }, { key: 'collected_halalas', label: 'المحصل (حسب تاريخ الدفع)' }]} />
@@ -119,7 +143,7 @@ export function DashboardPage() {
               </Card>
             ))}
           </div>
-          <p className="muted small" style={{ marginTop: '1rem' }}>جميع الأرقام محسوبة مباشرة من العقود والاستحقاقات وسندات القبض المسجلة. المصروفات وصافي الدخل تُضاف مع وحدة المحاسبة (المرحلة الثالثة).</p>
+          <p className="muted small" style={{ marginTop: '1rem' }}>جميع الأرقام محسوبة مباشرة من العقود والاستحقاقات وسندات القبض والمصروفات المسجلة فعلياً؛ الموقف المحاسبي مأخوذ من القيود المرحّلة.</p>
         </>
       )}
     </>

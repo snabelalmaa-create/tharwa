@@ -12,6 +12,7 @@ import { Button, Card, ChargeStateBadge, Confirm, ContractStateBadge, Empty, Err
 import { Attachments } from '../components/Attachments';
 import { Icon } from '../components/Icon';
 import { TenantForm } from './Tenants';
+import { DepositsPanel } from './Deposits';
 
 const EVENT_LABELS: Record<string, string> = {
   create: 'إنشاء', update: 'تعديل بيانات', renew: 'تجديد', extend: 'تمديد', rent_change: 'تعديل القيمة', close: 'إنهاء / فسخ',
@@ -252,7 +253,7 @@ export function ContractDetailPage() {
   const nav = useNavigate();
   const toast = useToast();
   const { data, error, loading, reload } = useFetch<any>(`/contracts/${id}`);
-  const [tab, setTab] = useState<'schedule' | 'receipts' | 'events' | 'files' | 'terms'>('schedule');
+  const [tab, setTab] = useState<'schedule' | 'receipts' | 'events' | 'files' | 'terms' | 'deposit'>('schedule');
   const [op, setOp] = useState<Op>(null);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
@@ -322,6 +323,7 @@ export function ContractDetailPage() {
       <div className="tabs no-print" style={{ marginTop: '1rem' }}>
         <button className={tab === 'schedule' ? 'active' : ''} onClick={() => setTab('schedule')}>جدول الاستحقاقات ({data.charges.filter((c: any) => c.status === 'open').length})</button>
         {can('collections.view') && <button className={tab === 'receipts' ? 'active' : ''} onClick={() => setTab('receipts')}>سندات القبض ({data.receipts.length})</button>}
+        {k.deposit_halalas > 0 && <button className={tab === 'deposit' ? 'active' : ''} onClick={() => setTab('deposit')}>التأمين</button>}
         <button className={tab === 'terms' ? 'active' : ''} onClick={() => setTab('terms')}>الشروط والملاحظات</button>
         <button className={tab === 'events' ? 'active' : ''} onClick={() => setTab('events')}>سجل التغييرات ({data.events.length})</button>
         {can('files.view') && <button className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}>المرفقات ({data.files.length})</button>}
@@ -360,6 +362,7 @@ export function ContractDetailPage() {
           )}
         </Card>
       )}
+      {tab === 'deposit' && <DepositsPanel contractId={k.id} />}
       {tab === 'terms' && (
         <Card>
           <h4>ملاحظة طريقة الدفع</h4><p className="muted">{k.payment_method_note || '—'}</p>
@@ -406,7 +409,7 @@ function EventDiff({ before, after }: { before: string | null; after: string | n
   );
 }
 
-function useSubmit(onDone: () => void) {
+export function useSubmit(onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [fe, setFe] = useState<Record<string, string>>({});

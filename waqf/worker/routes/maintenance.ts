@@ -52,7 +52,9 @@ maintenance.get('/assignees', requirePerm('maintenance.view'), async (c) => {
 
 maintenance.get('/:id', requirePerm('maintenance.view'), async (c) => {
   const id = c.req.param('id');
-  const [m, ups, ex] = await c.env.DB.batch([
+  const db = c.env.DB;
+  const [files, m, ups, ex] = await db.batch([
+    db.prepare(`SELECT id, category, filename, mime_type, size_bytes, uploaded_at FROM files WHERE entity = 'maintenance' AND entity_id = ? AND deleted_at IS NULL ORDER BY uploaded_at`).bind(id),
     c.env.DB.prepare(`${SELECT} WHERE m.id = ?`).bind(id),
     c.env.DB.prepare('SELECT * FROM maintenance_updates WHERE request_id = ? ORDER BY at, rowid').bind(id),
     c.env.DB.prepare(`SELECT e.id, e.expense_number, e.expense_date, e.description, e.amount_halalas, e.paid_halalas, e.voided_at, v.name AS vendor_name
@@ -60,7 +62,7 @@ maintenance.get('/:id', requirePerm('maintenance.view'), async (c) => {
   ]);
   const req = m.results[0] as any;
   if (!req) throw notFound('طلب الصيانة');
-  return c.json({ request: req, updates: ups.results, expenses: ex.results, transitions: MAINT_TRANSITIONS[req.status as MaintStatus] });
+  return c.json({ request: req, updates: ups.results, expenses: ex.results, files: files.results, transitions: MAINT_TRANSITIONS[req.status as MaintStatus] });
 });
 
 const baseSchema = z.object({

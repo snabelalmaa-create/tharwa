@@ -17,7 +17,8 @@ const pastDate = (label: string) => z.string().refine(isValidDate, `${label}: ت
 const amount = z.number({ error: 'المبلغ مطلوب' }).int().positive('المبلغ يجب أن يكون أكبر من صفر').max(100_000_000_00);
 
 /** يتحقق من الحساب النقدي وتوافقه مع طريقة الدفع. */
-async function cashAccount(db: D1Database, id: string, method: string) {
+async function cashAccount(db: D1Database, id: string, method: string, reference?: string | null) {
+  if (BANK_METHODS.includes(method) && !reference) throw badRequest('رقم المرجع البنكي مطلوب لهذه الطريقة', { reference: 'مطلوب' });
   const a = await db.prepare('SELECT * FROM cash_accounts WHERE id = ?').bind(id).first<any>();
   if (!a || !a.is_active) throw badRequest('الصندوق أو الحساب البنكي غير موجود أو موقوف');
   if (BANK_METHODS.includes(method) && a.kind !== 'bank') throw badRequest('التحويل/الإيداع/الشبكة يجب أن يكون على حساب بنكي');
@@ -61,8 +62,10 @@ vendors.get('/', requirePerm('vendors.view'), async (c) => {
 
 vendors.get('/:id', requirePerm('vendors.view'), async (c) => {
   const id = c.req.param('id');
-  const [v, ex, mr] = await c.env.DB.batch([
-    c.env.DB.prepare('SELECT * FROM vendors WHERE id = ?').bind(id),
+  const db = c.env.DB;
+  const [v, files, ex, mr] = await db.batch([
+    db.prepare('SELECT * FROM vendors WHERE id = ?').bind(id),
+    db.prepare(`SELECT id, category, filename, mime_type, size_bytes, uploaded_at FROM files WHERE entity = 'vendor' AND entity_id = ? AND deleted_at IS NULL ORDER BY uploaded_at`).bind(id),
     c.env.DB.prepare(`SELECT e.*, a.name AS account_name FROM v_expenses e JOIN accounts a ON a.id = e.account_id WHERE e.vendor_id = ? ORDER BY e.expense_date DESC, e.expense_number DESC`).bind(id),
     c.env.DB.prepare(`SELECT m.id, m.request_number, m.title, m.status, m.reported_on FROM maintenance_requests m WHERE m.vendor_id = ? ORDER BY m.reported_on DESC LIMIT 50`).bind(id),
   ]);
@@ -70,7 +73,7 @@ vendors.get('/:id', requirePerm('vendors.view'), async (c) => {
   if (!vendor) throw notFound('المورد');
   const live = (ex.results as any[]).filter((e) => !e.voided_at);
   const billed = live.reduce((s, e) => s + e.amount_halalas, 0), paid = live.reduce((s, e) => s + e.paid_halalas, 0);
-  return c.json({ vendor: { ...vendor, billed_halalas: billed, paid_halalas: paid, balance_halalas: billed - paid }, expenses: ex.results, maintenance: mr.results });
+  return c.json({ vendor: { ...vendor, billed_halalas: billed, paid_halalas: paid, balance_halalas: billed - paid }, expenses: ex.results, maintenance: mr.results, files: files.results });
 });
 
 vendors.post('/', requirePerm('vendors.create'), async (c) => {
@@ -167,13 +170,15 @@ expenses.get('/accounts', requirePerm('expenses.view'), async (c) => {
 
 expenses.get('/:id', requirePerm('expenses.view'), async (c) => {
   const id = c.req.param('id');
-  const [e, p] = await c.env.DB.batch([
-    c.env.DB.prepare(`${EXPENSE_SELECT} WHERE e.id = ?`).bind(id),
+  const db = c.env.DB;
+  const [e, files, p] = await db.batch([
+    db.prepare(`${EXPENSE_SELECT} WHERE e.id = ?`).bind(id),
+    db.prepare(`SELECT id, category, filename, mime_type, size_bytes, uploaded_at FROM files WHERE entity = 'expense' AND entity_id = ? AND deleted_at IS NULL ORDER BY uploaded_at`).bind(id),
     c.env.DB.prepare(`SELECT p.*, ca.name AS cash_account_name FROM expense_payments p JOIN cash_accounts ca ON ca.id = p.cash_account_id WHERE p.expense_id = ? ORDER BY p.paid_on, p.payment_number`).bind(id),
   ]);
   const expense = e.results[0] as any;
   if (!expense) throw notFound('المصروف');
-  return c.json({ expense, payments: p.results });
+  return c.json({ expense, payments: p.results, files: files.results });
 });
 
 const paymentPart = z.object({
@@ -225,7 +230,7 @@ expenses.post('/', requirePerm('expenses.create'), async (c) => {
   if (!propertyId) propertyId = (await db.prepare('SELECT id FROM properties ORDER BY created_at LIMIT 1').first<any>())?.id ?? null;
   if (body.payment) {
     if (body.payment.paid_on < body.expense_date) throw badRequest('تاريخ الدفع لا يسبق تاريخ المصروف');
-    await cashAccount(db, body.payment.cash_account_id, body.payment.method);
+    await cashAccount(db, body.payment.cash_account_id, body.payment.method, body.payment.reference);
   }
   const u = c.get('user');
   const id = uuid();
@@ -261,7 +266,7 @@ expenses.post('/:id/payments', requirePerm('expenses.create'), async (c) => {
   if (e.voided_at) throw badRequest('المصروف ملغي');
   if (body.paid_on < e.expense_date) throw badRequest('تاريخ الدفع لا يسبق تاريخ المصروف');
   if (body.amount_halalas > e.amount_halalas - e.paid_halalas) throw badRequest('المبلغ يتجاوز المتبقي على المصروف');
-  await cashAccount(db, body.cash_account_id, body.method);
+  await cashAccount(db, body.cash_account_id, body.method, body.reference);
   const u = c.get('user');
   const pid = uuid();
   try {
@@ -381,7 +386,7 @@ deposits.post('/', requirePerm('expenses.create'), async (c) => {
     body.method = null; body.cash_account_id = null;
   } else {
     if (!body.method || !body.cash_account_id) throw badRequest('اختر طريقة الدفع والصندوق أو الحساب البنكي');
-    await cashAccount(db, body.cash_account_id, body.method);
+    await cashAccount(db, body.cash_account_id, body.method, body.reference);
   }
   if (body.kind === 'collect' && k.collected + body.amount_halalas > (k.deposit_halalas ?? 0)) throw badRequest('المبلغ يتجاوز قيمة التأمين المتفق عليها في العقد');
   if (body.kind !== 'collect' && body.amount_halalas > k.balance) throw badRequest('المبلغ يتجاوز رصيد التأمين المحصّل');

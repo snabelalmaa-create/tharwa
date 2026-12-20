@@ -87,7 +87,7 @@ export function SettingsPage() {
 
         {can('backup.export') && (
           <Card title="النسخ الاحتياطي" className="span-all">
-            <p>قاعدة البيانات السحابية تحتفظ تلقائياً بسجل استعادة لحظي لآخر 30 يوماً (Cloudflare D1 Time Travel)، ويمكن الاستعادة لأي لحظة خلالها من لوحة Cloudflare أو بالأمر:</p>
+            <p>قاعدة البيانات السحابية تحتفظ تلقائياً بسجل استعادة لحظي لآخر 7 أيام على الخطة المجانية و30 يوماً على المدفوعة (Cloudflare D1 Time Travel)، ويمكن الاستعادة لأي لحظة خلالها من لوحة Cloudflare أو بالأمر:</p>
             <pre className="diff" style={{ margin: '.6rem 0' }}>npx wrangler d1 time-travel restore waqf_db --timestamp=2026-01-01T10:00:00Z</pre>
             <p className="muted small">إضافة لذلك يمكنك تنزيل نسخة من بيانات الأعمال (دون كلمات المرور) بصيغة JSON للأرشفة الخارجية.</p>
             <a className="btn" href="/api/backup/export" download style={{ marginTop: '.6rem' }}>تنزيل نسخة احتياطية</a>

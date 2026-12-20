@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
+import { compressImage } from '../compress';
 import { useApp } from '../app-context';
 import { fmtDateTime, fmtNum } from '../format';
 import { Button, Card, Confirm, Empty, useToast } from './ui';
@@ -17,7 +18,9 @@ export function Attachments({ entity, entityId, files, canUpload, onChange, titl
     if (!list?.length) return;
     setBusy(true);
     try {
-      for (const file of Array.from(list)) {
+      for (const original of Array.from(list)) {
+        const file = await compressImage(original);
+        if (file.size > 5 * 1024 * 1024) throw new Error(`الملف ${original.name} أكبر من 5 ميجابايت`);
         const fd = new FormData();
         fd.append('file', file); fd.append('entity', entity); fd.append('entity_id', entityId);
         fd.append('category', file.type.startsWith('image/') ? 'photo' : 'document');

@@ -22,6 +22,10 @@ import { AuditPage } from './pages/Audit';
 import { TenantsPage, TenantDetailPage } from './pages/Tenants';
 import { ContractsPage, NewContractPage, ContractDetailPage } from './pages/Contracts';
 import { CollectionsPage, NewReceiptPage, ReceiptPage } from './pages/Collections';
+import { ExpensesPage, ExpenseDetailPage, PaymentVoucherPage, VendorsPage, VendorDetailPage } from './pages/Finance';
+import { AccountsPage, JournalPage, JournalEntryPage, FinancialReportsPage } from './pages/Accounting';
+import { MaintenancePage, MaintenanceDetailPage } from './pages/Maintenance';
+import { DepositVoucherPage } from './pages/Deposits';
 
 function Guard({ perm, children }: { perm: string; children: React.ReactNode }) {
   const { can } = useApp();
@@ -59,6 +63,18 @@ function Root() {
         <Route path="/collections" element={<Guard perm="collections.view"><CollectionsPage /></Guard>} />
         <Route path="/collections/new" element={<Guard perm="collections.create"><NewReceiptPage /></Guard>} />
         <Route path="/receipts/:id" element={<Guard perm="collections.view"><ReceiptPage /></Guard>} />
+        <Route path="/expenses" element={<Guard perm="expenses.view"><ExpensesPage /></Guard>} />
+        <Route path="/expenses/:id" element={<Guard perm="expenses.view"><ExpenseDetailPage /></Guard>} />
+        <Route path="/payments/:id" element={<Guard perm="expenses.view"><PaymentVoucherPage /></Guard>} />
+        <Route path="/deposits/:id" element={<Guard perm="contracts.view"><DepositVoucherPage /></Guard>} />
+        <Route path="/vendors" element={<Guard perm="vendors.view"><VendorsPage /></Guard>} />
+        <Route path="/vendors/:id" element={<Guard perm="vendors.view"><VendorDetailPage /></Guard>} />
+        <Route path="/maintenance" element={<Guard perm="maintenance.view"><MaintenancePage /></Guard>} />
+        <Route path="/maintenance/:id" element={<Guard perm="maintenance.view"><MaintenanceDetailPage /></Guard>} />
+        <Route path="/accounting/accounts" element={<Guard perm="accounting.view"><AccountsPage /></Guard>} />
+        <Route path="/accounting/journal" element={<Guard perm="accounting.view"><JournalPage /></Guard>} />
+        <Route path="/accounting/journal/:id" element={<Guard perm="accounting.view"><JournalEntryPage /></Guard>} />
+        <Route path="/accounting/reports" element={<Guard perm="accounting.view"><FinancialReportsPage /></Guard>} />
         <Route path="/users" element={<Guard perm="users.view"><UsersPage /></Guard>} />
         <Route path="/roles" element={<Guard perm="users.view"><RolesPage /></Guard>} />
         <Route path="/settings" element={<SettingsPage />} />
