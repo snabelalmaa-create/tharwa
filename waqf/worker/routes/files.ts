@@ -20,9 +20,12 @@ export function sniff(bytes: Uint8Array): { mime: string; image: boolean } | nul
   return s ? { mime: s.mime, image: s.image } : null;
 }
 
-const ENTITY_TABLES: Record<string, { table: string; perm: string }> = {
-  unit: { table: 'units', perm: 'units' },
-  property: { table: 'properties', perm: 'building' },
+const ENTITY_TABLES: Record<string, { table: string; view: string; edit: string }> = {
+  unit: { table: 'units', view: 'units.view', edit: 'units.update' },
+  property: { table: 'properties', view: 'building.view', edit: 'building.update' },
+  tenant: { table: 'tenants', view: 'tenants.view', edit: 'tenants.update' },
+  contract: { table: 'contracts', view: 'contracts.view', edit: 'contracts.update' },
+  receipt: { table: 'receipts', view: 'collections.view', edit: 'collections.create' },
 };
 
 export async function readUpload(c: AppContext, opts: { imagesOnly?: boolean } = {}) {
@@ -48,7 +51,7 @@ files.post('/', requirePerm('files.create'), async (c) => {
   const category = up.form.get('category') === 'photo' ? 'photo' : 'document';
   const def = ENTITY_TABLES[entity];
   if (!def) throw badRequest('نوع الكيان غير صحيح');
-  if (!can(c, `${def.perm}.update`)) throw forbidden();
+  if (!can(c, def.edit)) throw forbidden();
   if (category === 'photo' && !up.image) throw badRequest('الصور يجب أن تكون JPG أو PNG أو WEBP');
   if (!(await c.env.DB.prepare(`SELECT 1 FROM ${def.table} WHERE id = ?`).bind(entityId).first())) throw notFound();
   const id = uuid();
@@ -84,7 +87,7 @@ files.get('/:id', requirePerm('files.view'), async (c) => {
   const f = await c.env.DB.prepare('SELECT * FROM files WHERE id = ? AND deleted_at IS NULL').bind(c.req.param('id')).first<any>();
   if (!f) throw notFound('الملف');
   const def = ENTITY_TABLES[f.entity];
-  if (def && !can(c, `${def.perm}.view`)) throw forbidden();
+  if (def && !can(c, def.view)) throw forbidden();
   const obj = await c.env.FILES.get(f.r2_key);
   if (!obj) throw notFound('الملف');
   return serveObject(obj, f.mime_type, f.filename, f.mime_type.startsWith('image/'));
@@ -96,7 +99,7 @@ files.delete('/:id', requirePerm('files.delete'), async (c) => {
   const f = await c.env.DB.prepare('SELECT * FROM files WHERE id = ? AND deleted_at IS NULL').bind(id).first<any>();
   if (!f) throw notFound('الملف');
   const def = ENTITY_TABLES[f.entity];
-  if (!def || !can(c, `${def.perm}.update`)) throw forbidden();
+  if (!def || !can(c, def.edit)) throw forbidden();
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE files SET deleted_at = ?, deleted_by = ? WHERE id = ? AND deleted_at IS NULL').bind(nowIso(), c.get('user').id, id),
     auditStmt(c, { action: 'delete_file', entity: f.entity, entityId: f.entity_id, summary: `حذف ملف: ${f.filename}`, before: { file_id: id } }),

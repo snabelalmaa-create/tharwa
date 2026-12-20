@@ -26,6 +26,7 @@ export type DisplayStatus = keyof typeof DISPLAY_STATUSES;
 export const UNIT_FLAGS = {
   overdue: { label: 'متأخرة في السداد', color: 'red' },
   expiring: { label: 'عقد قريب الانتهاء', color: 'yellow' },
+  expired: { label: 'عقد منتهٍ لم يُغلق', color: 'yellow' },
 } as const;
 export type UnitFlag = keyof typeof UNIT_FLAGS;
 
@@ -35,3 +36,47 @@ export function displayStatusOf(status: UnitStatus, hasActiveContract: boolean):
   if (status === 'available') return 'vacant';
   return status;
 }
+
+export const TENANT_TYPES = { individual: 'فرد', company: 'منشأة / شركة' } as const;
+export const ID_TYPES = { national_id: 'هوية وطنية', iqama: 'إقامة', passport: 'جواز سفر', gcc_id: 'هوية خليجية', other: 'أخرى' } as const;
+export const CONTRACT_TYPES = { residential: 'سكني', commercial: 'تجاري' } as const;
+export const EJAR_STATUSES = { not_registered: 'غير مسجل', pending: 'قيد التوثيق', documented: 'موثق', cancelled: 'ملغي' } as const;
+
+/** حالة العقد المعروضة (مشتقة من الحالة المخزنة والتواريخ). */
+export const CONTRACT_STATES = {
+  upcoming: { label: 'لم يبدأ بعد', color: 'purple' },
+  active: { label: 'سارٍ', color: 'green' },
+  expired: { label: 'منتهٍ – بانتظار الإغلاق', color: 'yellow' },
+  ended: { label: 'منتهٍ', color: 'gray' },
+  terminated: { label: 'مفسوخ', color: 'slate' },
+} as const;
+export type ContractState = keyof typeof CONTRACT_STATES;
+export function contractStateOf(c: { status: string; start_date: string; end_date: string }, today: string): ContractState {
+  if (c.status === 'ended') return 'ended';
+  if (c.status === 'terminated') return 'terminated';
+  if (today < c.start_date) return 'upcoming';
+  if (today > c.end_date) return 'expired';
+  return 'active';
+}
+
+/** حالة الاستحقاق المعروضة. */
+export const CHARGE_STATES = {
+  upcoming: { label: 'قادم', color: 'gray' },
+  due: { label: 'مستحق', color: 'blue' },
+  partial: { label: 'مدفوع جزئياً', color: 'yellow' },
+  overdue: { label: 'متأخر', color: 'red' },
+  paid: { label: 'مدفوع', color: 'green' },
+  cancelled: { label: 'ملغي', color: 'slate' },
+} as const;
+export type ChargeState = keyof typeof CHARGE_STATES;
+export function chargeStateOf(ch: { status: string; amount_halalas: number; paid_halalas: number; due_date: string }, graceDays: number, today: string, addDaysFn: (d: string, n: number) => string): ChargeState {
+  if (ch.status === 'cancelled') return 'cancelled';
+  if (ch.paid_halalas >= ch.amount_halalas) return 'paid';
+  if (addDaysFn(ch.due_date, graceDays) < today) return 'overdue';
+  if (ch.paid_halalas > 0) return 'partial';
+  if (ch.due_date <= today) return 'due';
+  return 'upcoming';
+}
+
+export const PAYMENT_METHODS = { cash: 'نقدي', bank_transfer: 'تحويل بنكي', deposit: 'إيداع', card: 'شبكة (مدى/بطاقة)', other: 'أخرى' } as const;
+export type PaymentMethod = keyof typeof PAYMENT_METHODS;

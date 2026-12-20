@@ -5,7 +5,7 @@ import { requirePerm } from '../lib/auth';
 import { uuid } from '../lib/crypto';
 import { conflict, mapDbError, notFound, optDate, optInt, optPositive, optText, parseBody, reqText } from '../lib/http';
 import { auditStmt, diff, guardChanged, nowIso } from '../lib/db';
-import { decorateUnit, UNIT_SELECT } from '../lib/units';
+import { decorateUnit, loadLeasing, UNIT_SELECT } from '../lib/units';
 
 // ================================================================ العقارات
 export const properties = new Hono<AppEnv>();
@@ -89,7 +89,8 @@ properties.get('/:id/overview', requirePerm('building.view'), async (c) => {
   ]);
   const property = p.results[0];
   if (!property) throw notFound('المبنى');
-  const units = (u.results as any[]).map(decorateUnit);
+  const ctx = await loadLeasing(c.env.DB, id);
+  const units = (u.results as any[]).map((x) => decorateUnit(x, ctx));
   const floors = (f.results as any[]).map((fl) => ({ ...fl, units: units.filter((x) => x.floor_id === fl.id) }));
   const count = (pred: (x: (typeof units)[number]) => boolean) => units.filter(pred).length;
   const rentable = count((x) => x.display_status !== 'unavailable');
@@ -110,6 +111,13 @@ properties.get('/:id/overview', requirePerm('building.view'), async (c) => {
       occupancy_pct: rentable ? Math.round((rented / rentable) * 1000) / 10 : 0,
       // القيمة الإيجارية المرجعية (المطلوبة) – ليست دخلاً متعاقداً عليه
       reference_annual_rent_halalas: units.reduce((s, x) => s + (x.annual_rent_halalas ?? 0), 0),
+      // الدخل السنوي المتعاقد عليه = مجموع الإيجار السنوي للعقود السارية
+      contracted_annual_rent_halalas: units.reduce((s, x) => s + (x.contract_annual_rent_halalas ?? 0), 0),
+      expiring: count((x) => x.flags.includes('expiring') || x.flags.includes('expired')),
+      overdue_units: count((x) => x.flags.includes('overdue')),
+      arrears_halalas: units.reduce((s, x) => s + x.overdue_halalas, 0),
+      due_outstanding_halalas: units.reduce((s, x) => s + x.balance_halalas, 0),
+      warn_days: ctx.warnDays,
     },
   });
 });
@@ -229,7 +237,8 @@ units.get('/', requirePerm('units.view'), async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT ${UNIT_SELECT} FROM units u JOIN floors f ON f.id = u.floor_id WHERE ${where.join(' AND ')} ORDER BY f.level DESC, u.unit_number LIMIT 2000`,
   ).bind(...args).all();
-  let list = (results as any[]).map(decorateUnit);
+  const ctx = await loadLeasing(c.env.DB, q.property_id || undefined);
+  let list = (results as any[]).map((x) => decorateUnit(x, ctx));
   if (q.status) list = list.filter((u) => u.display_status === q.status);
   return c.json({ units: list });
 });
@@ -243,7 +252,8 @@ units.get('/:id', requirePerm('units.view'), async (c) => {
   ]);
   const unit = u.results[0] as any;
   if (!unit) throw notFound('الوحدة');
-  return c.json({ unit: decorateUnit(unit), files: files.results, activity: log.results });
+  const ctx = await loadLeasing(c.env.DB, unit.property_id);
+  return c.json({ unit: decorateUnit(unit, ctx), files: files.results, activity: log.results });
 });
 
 units.post('/', requirePerm('units.create'), async (c) => {
@@ -270,6 +280,10 @@ units.put('/:id', requirePerm('units.update'), async (c) => {
   const before = await c.env.DB.prepare('SELECT * FROM units WHERE id = ?').bind(id).first<any>();
   if (!before) throw notFound('الوحدة');
   if (before.is_archived) throw conflict('الوحدة مؤرشفة؛ استعدها أولاً لتعديلها');
+  if (body.unit_type !== before.unit_type) {
+    const n = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM contracts WHERE unit_id = ?').bind(id).first<{ n: number }>();
+    if (n?.n) throw conflict('لا يمكن تغيير نوع وحدة لها عقود مسجلة');
+  }
   const after = normalizeUnit(body);
   const d = diff(before, after);
   if (!d.changed) return c.json({ ok: true, unchanged: true });
@@ -293,6 +307,8 @@ units.post('/:id/archive', requirePerm('units.delete'), async (c) => {
   const u = await c.env.DB.prepare('SELECT id, unit_number, is_archived FROM units WHERE id = ?').bind(id).first<any>();
   if (!u) throw notFound('الوحدة');
   if (u.is_archived) return c.json({ ok: true });
+  const active = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM contracts WHERE unit_id = ? AND status = 'active'").bind(id).first<{ n: number }>();
+  if (active?.n) throw conflict('لا يمكن أرشفة وحدة عليها عقد سارٍ');
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE units SET is_archived = 1, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ? AND is_archived = 0').bind(nowIso(), c.get('user').id, id),
     guardChanged(c.env.DB),

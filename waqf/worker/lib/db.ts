@@ -55,3 +55,17 @@ export function diff(before: Record<string, unknown>, after: Record<string, unkn
 export function guardChanged(db: D1Database): D1PreparedStatement {
   return db.prepare('INSERT INTO _batch_guard (ok) SELECT 0 WHERE changes() = 0');
 }
+
+/** يُلغي الدفعة كاملة إذا تحقق الشرط (جملة SQL تعيد صفاً عند الخلل). */
+export function integrityGuard(db: D1Database, failWhereSql: string, ...args: unknown[]): D1PreparedStatement {
+  return db.prepare(`INSERT INTO _integrity_guard (ok) SELECT 0 WHERE ${failWhereSql}`).bind(...args);
+}
+
+/** الرقم التسلسلي التالي (يُستخدم داخل نفس الدفعة بعد جملة bumpSequence). */
+export const bumpSequence = (db: D1Database, key: string) => db.prepare('UPDATE sequences SET value = value + 1 WHERE key = ?').bind(key);
+export const SEQ_VALUE = (key: string) => `(SELECT prefix || printf('%06d', value) FROM sequences WHERE key = '${key}')`;
+
+export async function getSetting(db: D1Database, key: string): Promise<string | null> {
+  const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first<{ value: string }>();
+  return r?.value ?? null;
+}

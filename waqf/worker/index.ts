@@ -8,6 +8,9 @@ import { floors, properties, units } from './routes/building';
 import { files } from './routes/files';
 import { publicRoutes, settings } from './routes/settings';
 import { audit, backup, dashboard } from './routes/system';
+import { tenants } from './routes/tenants';
+import { charges, contracts } from './routes/contracts';
+import { cashAccounts, receipts } from './routes/receipts';
 
 const app = new Hono<AppEnv>();
 
@@ -39,6 +42,11 @@ secured.route('/properties', properties);
 secured.route('/floors', floors);
 secured.route('/units', units);
 secured.route('/files', files);
+secured.route('/tenants', tenants);
+secured.route('/contracts', contracts);
+secured.route('/charges', charges);
+secured.route('/receipts', receipts);
+secured.route('/cash-accounts', cashAccounts);
 secured.route('/audit', audit);
 secured.route('/dashboard', dashboard);
 secured.route('/backup', backup);

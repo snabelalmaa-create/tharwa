@@ -33,6 +33,10 @@ export async function parseBody<T extends z.ZodType>(c: Context, schema: T): Pro
 export function mapDbError(e: unknown): ApiError | null {
   const msg = e instanceof Error ? e.message : String(e);
   if (msg.includes('version_conflict')) return conflict('تم تعديل هذا السجل من مستخدم آخر، يرجى تحديث الصفحة');
+  if (msg.includes('contract_overlap')) return conflict('يوجد عقد سارٍ آخر على نفس الوحدة يتداخل مع هذه الفترة');
+  if (msg.includes('over_allocation')) return conflict('المبلغ الموزع يتجاوز المتبقي على الاستحقاق أو الاستحقاق ملغي');
+  if (msg.includes('integrity_violation')) return conflict('تعذر تنفيذ العملية لعدم تطابق البيانات المالية، لم يُحفظ أي شيء');
+  if (msg.includes('receipt_immutable') || msg.includes('charge_immutable') || msg.includes('charge_cancelled')) return conflict('لا يمكن تعديل أو حذف السجلات المالية المعتمدة');
   if (msg.includes('UNIQUE constraint failed')) return conflict('القيمة مستخدمة مسبقاً (تكرار غير مسموح)');
   if (msg.includes('FOREIGN KEY constraint failed')) return conflict('لا يمكن تنفيذ العملية لوجود سجلات مرتبطة');
   if (msg.includes('CHECK constraint failed')) return badRequest('قيمة غير مسموحة في أحد الحقول');
