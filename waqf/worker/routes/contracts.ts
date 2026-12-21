@@ -8,6 +8,7 @@ import { auditStmt, bumpSequence, guardChanged, integrityGuard, nowIso, SEQ_VALU
 import { addDays, isValidDate, todayRiyadh } from '../../shared/dates';
 import { generateSchedule, type ScheduleItem } from '../../shared/schedule';
 import { chargeStateOf, contractStateOf } from '../../shared/domain';
+import { syncLedger } from '../lib/ledger';
 
 export const contracts = new Hono<AppEnv>();
 
@@ -414,4 +415,88 @@ charges.get('/', requirePerm('collections.view'), async (c) => {
   if (q.state === 'unpaid') list = list.filter((x) => ['due', 'partial', 'overdue'].includes(x.state));
   else if (q.state) list = list.filter((x) => x.state === q.state);
   return c.json({ charges: list, today });
+});
+
+// ---------------------------------------------------------------- الرصيد السابق للمستأجر (رصيد افتتاحي)
+// دفعة واحدة على العقد بتاريخ الرصيد؛ تُرحّل: مدين ذمم المستأجرين / دائن الأرصدة الافتتاحية (3101) – ليست إيراداً.
+// التعديل = إلغاء القديم وإنشاء البديل في معاملة واحدة؛ والحذف = إلغاء مع السبب. كلاهما مسموح ما لم يُسدد منه شيء.
+const openingSchema = z.object({
+  amount_halalas: z.number({ error: 'المبلغ مطلوب' }).int().positive('المبلغ يجب أن يكون أكبر من صفر').max(100_000_000_00),
+  as_of: z.string({ error: 'تاريخ الرصيد مطلوب' }).refine(isValidDate, 'تاريخ غير صحيح'),
+  description: reqText(300),
+});
+
+async function loadOpening(c: AppContext, contractId: string, chargeId: string) {
+  const ch = await c.env.DB.prepare('SELECT v.*, k.contract_number FROM v_charges v JOIN contracts k ON k.id = v.contract_id WHERE v.id = ? AND v.contract_id = ? AND v.is_opening = 1').bind(chargeId, contractId).first<any>();
+  if (!ch) throw notFound('الرصيد السابق');
+  if (ch.status !== 'open') throw badRequest('هذا الرصيد ملغي مسبقاً');
+  if (ch.paid_halalas > 0) throw conflict('لا يمكن تعديل أو حذف رصيد سابق سُدد منه مبلغ؛ ألغِ سندات القبض المرتبطة أولاً');
+  return ch;
+}
+
+const openingInsert = (c: AppContext, id: string, contractId: string, body: z.infer<typeof openingSchema>) =>
+  c.env.DB.prepare(
+    `INSERT INTO charges (id, contract_id, seq, charge_type, description, due_date, amount_halalas, is_opening)
+     VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM charges WHERE contract_id = ?), 'other', ?, ?, ?, 1)`,
+  ).bind(id, contractId, contractId, body.description, body.as_of, body.amount_halalas);
+
+const openingDbError = (e: unknown) => (String(e).includes('uq_charges_opening') || (String(e).includes('UNIQUE') && String(e).includes('is_opening'))
+  ? conflict('يوجد رصيد سابق مسجل لهذا العقد؛ عدّله بدلاً من إضافة رصيد جديد') : contractDbError(e));
+
+contracts.post('/:id/opening-balance', requirePerm('collections.approve'), async (c) => {
+  const id = c.req.param('id');
+  const body = await parseBody(c, openingSchema);
+  if (body.as_of > todayRiyadh()) throw badRequest('تاريخ الرصيد السابق لا يكون في المستقبل', { as_of: 'تاريخ مستقبلي' });
+  const k = await loadContract(c, id);
+  const exists = await c.env.DB.prepare("SELECT 1 FROM charges WHERE contract_id = ? AND is_opening = 1 AND status = 'open'").bind(id).first();
+  if (exists) throw conflict('يوجد رصيد سابق مسجل لهذا العقد؛ عدّله بدلاً من إضافة رصيد جديد');
+  const cid = uuid();
+  await c.env.DB.batch([
+    openingInsert(c, cid, id, body),
+    eventStmt(c, id, 'update', `تسجيل رصيد سابق على المستأجر: ${body.description}`, undefined, body),
+    auditStmt(c, { action: 'create', entity: 'opening_balance', entityId: id, summary: `رصيد سابق على العقد ${k.contract_number}`, after: body }),
+  ]).catch((e) => { throw openingDbError(e); });
+  await syncLedger(c.env).catch((e) => console.error('ledger sync', String(e)));
+  return c.json({ id: cid }, 201);
+});
+
+contracts.put('/:id/opening-balance/:chargeId', requirePerm('collections.approve'), async (c) => {
+  const id = c.req.param('id');
+  const body = await parseBody(c, openingSchema.extend({ reason: reqText(300) }));
+  if (body.as_of > todayRiyadh()) throw badRequest('تاريخ الرصيد السابق لا يكون في المستقبل', { as_of: 'تاريخ مستقبلي' });
+  const old = await loadOpening(c, id, c.req.param('chargeId'));
+  const u = c.get('user');
+  const cid = uuid();
+  const before = { amount_halalas: old.amount_halalas, as_of: old.due_date, description: old.description };
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE charges SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?, cancel_reason = ? WHERE id = ? AND status = 'open'
+       AND NOT EXISTS (SELECT 1 FROM receipt_allocations a JOIN receipts r ON r.id = a.receipt_id WHERE a.charge_id = charges.id AND r.voided_at IS NULL)`,
+    ).bind(nowIso(), u.id, `تعديل الرصيد السابق: ${body.reason}`, old.id),
+    guardChanged(c.env.DB),
+    openingInsert(c, cid, id, body),
+    eventStmt(c, id, 'update', `تعديل الرصيد السابق: ${body.reason}`, before, body),
+    auditStmt(c, { action: 'update', entity: 'opening_balance', entityId: id, summary: `تعديل الرصيد السابق على العقد ${old.contract_number}`, before, after: body }),
+  ]).catch((e) => { throw openingDbError(e); });
+  await syncLedger(c.env).catch((e) => console.error('ledger sync', String(e)));
+  return c.json({ id: cid });
+});
+
+contracts.delete('/:id/opening-balance/:chargeId', requirePerm('collections.approve'), async (c) => {
+  const id = c.req.param('id');
+  const reason = (c.req.query('reason') ?? '').trim();
+  if (reason.length < 3) throw badRequest('سبب الحذف مطلوب');
+  const old = await loadOpening(c, id, c.req.param('chargeId'));
+  const u = c.get('user');
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE charges SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?, cancel_reason = ? WHERE id = ? AND status = 'open'
+       AND NOT EXISTS (SELECT 1 FROM receipt_allocations a JOIN receipts r ON r.id = a.receipt_id WHERE a.charge_id = charges.id AND r.voided_at IS NULL)`,
+    ).bind(nowIso(), u.id, `حذف الرصيد السابق: ${reason.slice(0, 300)}`, old.id),
+    guardChanged(c.env.DB),
+    eventStmt(c, id, 'cancel_charge', `حذف الرصيد السابق: ${reason.slice(0, 300)}`, { amount_halalas: old.amount_halalas, as_of: old.due_date, description: old.description }, { status: 'cancelled' }),
+    auditStmt(c, { action: 'delete', entity: 'opening_balance', entityId: id, summary: `حذف الرصيد السابق على العقد ${old.contract_number}`, before: { amount_halalas: old.amount_halalas, as_of: old.due_date, description: old.description }, after: { reason } }),
+  ]).catch((e) => { throw contractDbError(e); });
+  await syncLedger(c.env).catch((e) => console.error('ledger sync', String(e)));
+  return c.json({ ok: true });
 });

@@ -2,7 +2,7 @@
 // قائمة الدخل، المركز المالي). كل القراءات تسبقها مزامنة الترحيل حتى تعكس آخر العمليات.
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppEnv } from '../types';
+import type { AppContext, AppEnv } from '../types';
 import { requirePerm } from '../lib/auth';
 import { uuid } from '../lib/crypto';
 import { badRequest, conflict, mapDbError, notFound, optText, parseBody, reqText } from '../lib/http';
@@ -132,6 +132,8 @@ accounting.get('/journal', requirePerm('accounting.view'), async (c) => {
   if (q.to) { where.push('e.entry_date <= ?'); args.push(q.to); }
   if (q.source_type) { where.push('e.source_type = ?'); args.push(q.source_type); }
   if (q.q) { where.push('(e.entry_number LIKE ? OR e.description LIKE ?)'); args.push(`%${q.q}%`, `%${q.q}%`); }
+  // افتراضياً تُخفى القيود اليدوية المحذوفة/المعدّلة وقيود إلغائها (أثرها معاً صفر)؛ show_cancelled=1 يعرضها
+  if (q.show_cancelled !== '1') where.push("NOT (e.source_type = 'manual' AND EXISTS (SELECT 1 FROM journal_entries r WHERE r.reverses_entry_id = e.id)) AND NOT (e.source_type = 'reversal' AND EXISTS (SELECT 1 FROM journal_entries o WHERE o.id = e.reverses_entry_id AND o.source_type = 'manual'))");
   const limit = Math.min(Number(q.limit) || 200, 500);
   const { results } = await c.env.DB.prepare(
     `SELECT e.*, (SELECT r.entry_number FROM journal_entries r WHERE r.reverses_entry_id = e.id) AS reversed_by_number,
@@ -177,16 +179,7 @@ const manualSchema = z.object({
 
 accounting.post('/journal', requirePerm('accounting.create'), async (c) => {
   const body = await parseBody(c, manualSchema);
-  if (body.entry_date > todayRiyadh()) throw badRequest('لا يمكن تسجيل قيد بتاريخ مستقبلي');
-  const lines = body.lines.map((l) => ({ account_id: l.account_id, debit: l.debit_halalas, credit: l.credit_halalas, description: l.description ?? null }));
-  try { validateLines(lines); } catch (e) { throw badRequest((e as Error).message); }
-  const ids = [...new Set(lines.map((l) => l.account_id))];
-  const { results: accs } = await c.env.DB.prepare(`SELECT id, code, name, system_key, is_group, is_active FROM accounts WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<any>();
-  if (accs.length !== ids.length) throw badRequest('حساب غير موجود');
-  for (const a of accs) {
-    if (a.is_group || !a.is_active) throw badRequest(`الحساب ${a.code} تجميعي أو موقوف`);
-    if (MANUAL_BLOCKED.includes(a.system_key)) throw badRequest(`الحساب ${a.code} ${a.name} يُرحّل إليه آلياً من العمليات فقط (العقود، السندات، المصروفات، التأمينات)`);
-  }
+  const lines = await manualLines(c, body);
   const u = c.get('user');
   const built = entryStatements(c.env.DB, { date: body.entry_date, description: body.description, source_type: 'manual', source_id: null, lines, user: { id: u.id, name: u.full_name } });
   await c.env.DB.batch([
@@ -219,6 +212,81 @@ accounting.post('/journal/:id/reverse', requirePerm('accounting.approve'), async
     throw mapDbError(err) ?? err;
   }
   return c.json({ id: built.id }, 201);
+});
+
+/** قيد يدوي قائم (غير معكوس) أو خطأ واضح. */
+async function loadEditableManual(c: AppContext, id: string) {
+  const e = await c.env.DB.prepare('SELECT e.*, (SELECT 1 FROM journal_entries r WHERE r.reverses_entry_id = e.id) AS reversed FROM journal_entries e WHERE e.id = ?').bind(id).first<any>();
+  if (!e) throw notFound('القيد');
+  if (e.source_type !== 'manual') throw badRequest('القيود الآلية تُعدّل من العملية المصدر نفسها (السند أو المصروف أو العقد)');
+  if (e.reversed) throw conflict('هذا القيد محذوف أو معدّل مسبقاً');
+  const { results: lines } = await c.env.DB.prepare('SELECT * FROM journal_lines WHERE entry_id = ?').bind(id).all<any>();
+  return { e, lines };
+}
+
+/** يتحقق من حسابات القيد اليدوي ويعيد أسطره. */
+async function manualLines(c: AppContext, body: z.infer<typeof manualSchema>) {
+  if (body.entry_date > todayRiyadh()) throw badRequest('لا يمكن تسجيل قيد بتاريخ مستقبلي');
+  const lines = body.lines.map((l) => ({ account_id: l.account_id, debit: l.debit_halalas, credit: l.credit_halalas, description: l.description ?? null }));
+  try { validateLines(lines); } catch (e) { throw badRequest((e as Error).message); }
+  const ids = [...new Set(lines.map((l) => l.account_id))];
+  const { results: accs } = await c.env.DB.prepare(`SELECT id, code, name, system_key, is_group, is_active FROM accounts WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<any>();
+  if (accs.length !== ids.length) throw badRequest('حساب غير موجود');
+  for (const a of accs) {
+    if (a.is_group || !a.is_active) throw badRequest(`الحساب ${a.code} تجميعي أو موقوف`);
+    if (MANUAL_BLOCKED.includes(a.system_key)) throw badRequest(`الحساب ${a.code} ${a.name} يُرحّل إليه آلياً من العمليات فقط (العقود، السندات، المصروفات، التأمينات)`);
+  }
+  return lines;
+}
+
+/**
+ * تعديل قيد يدوي: يُلغى القيد الأصلي بقيد عكسي بنفس تاريخه ويُنشأ القيد المصحح، في معاملة واحدة.
+ * النتيجة في التقارير كأن القيد عُدّل، مع بقاء الأثر كاملاً في الدفاتر وسجل التدقيق.
+ */
+accounting.put('/journal/:id', requirePerm('accounting.approve'), async (c) => {
+  const id = c.req.param('id');
+  const body = await parseBody(c, manualSchema.extend({ reason: reqText(300) }));
+  const { e, lines: oldLines } = await loadEditableManual(c, id);
+  const lines = await manualLines(c, body);
+  const u = c.get('user');
+  const user = { id: u.id, name: u.full_name };
+  const fresh = entryStatements(c.env.DB, { date: body.entry_date, description: body.description, source_type: 'manual', source_id: null, lines, user });
+  const rev = entryStatements(c.env.DB, {
+    date: e.entry_date, description: `تعديل القيد ${e.entry_number}: ${body.reason}`, source_type: 'reversal', source_id: id, reverses_entry_id: id,
+    lines: oldLines.map((l: any) => ({ account_id: l.account_id, debit: l.credit_halalas, credit: l.debit_halalas, description: l.description })), user,
+  });
+  try {
+    await c.env.DB.batch([
+      ...rev.stmts, ...fresh.stmts,
+      auditStmt(c, { action: 'update', entity: 'journal_entry', entityId: id, summary: `تعديل القيد اليدوي ${e.entry_number}: ${body.reason}`,
+        before: { entry_date: e.entry_date, description: e.description, lines: oldLines.map((l: any) => ({ account_id: l.account_id, debit_halalas: l.debit_halalas, credit_halalas: l.credit_halalas })) },
+        after: { ...body, replacement_id: fresh.id } }),
+    ]);
+  } catch (err) {
+    if (String(err).includes('UNIQUE')) throw conflict('هذا القيد معدّل أو محذوف مسبقاً');
+    throw mapDbError(err) ?? err;
+  }
+  return c.json({ id: fresh.id });
+});
+
+/** حذف قيد يدوي: يُلغى بقيد عكسي بنفس تاريخه (أثره في التقارير صفر)، ويبقى في السجل للمراجعة. */
+accounting.delete('/journal/:id', requirePerm('accounting.approve'), async (c) => {
+  const id = c.req.param('id');
+  const reason = (c.req.query('reason') ?? '').trim().slice(0, 300);
+  if (reason.length < 3) throw badRequest('سبب الحذف مطلوب');
+  const { e, lines } = await loadEditableManual(c, id);
+  const u = c.get('user');
+  const rev = entryStatements(c.env.DB, {
+    date: e.entry_date, description: `حذف القيد ${e.entry_number}: ${reason}`, source_type: 'reversal', source_id: id, reverses_entry_id: id,
+    lines: lines.map((l: any) => ({ account_id: l.account_id, debit: l.credit_halalas, credit: l.debit_halalas, description: l.description })), user: { id: u.id, name: u.full_name },
+  });
+  try {
+    await c.env.DB.batch([...rev.stmts, auditStmt(c, { action: 'delete', entity: 'journal_entry', entityId: id, summary: `حذف القيد اليدوي ${e.entry_number}: ${reason}`, before: { entry_date: e.entry_date, description: e.description } })]);
+  } catch (err) {
+    if (String(err).includes('UNIQUE')) throw conflict('هذا القيد معدّل أو محذوف مسبقاً');
+    throw mapDbError(err) ?? err;
+  }
+  return c.json({ ok: true });
 });
 
 // ---------------------------------------------------------------------------

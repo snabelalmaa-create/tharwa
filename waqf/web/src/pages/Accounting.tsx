@@ -123,31 +123,35 @@ export function AccountsPage() {
 }
 
 // ================================================================ القيود اليومية
-function ManualEntryModal({ accounts, onClose, onSaved }: { accounts: any[]; onClose: () => void; onSaved: (id: string) => void }) {
+function ManualEntryModal({ accounts, onClose, onSaved, edit }: { accounts: any[]; onClose: () => void; onSaved: (id: string) => void; edit?: { entry: any; lines: any[] } }) {
   const toast = useToast();
   const today = todayRiyadh();
-  const [f, setF] = useState({ entry_date: today, description: '' });
-  const [lines, setLines] = useState([{ account_id: '', debit: '', credit: '', description: '' }, { account_id: '', debit: '', credit: '', description: '' }]);
+  const [f, setF] = useState({ entry_date: edit?.entry.entry_date ?? today, description: edit?.entry.description ?? '' });
+  const [reason, setReason] = useState('');
+  const [lines, setLines] = useState(edit
+    ? edit.lines.map((l: any) => ({ account_id: l.account_id, debit: l.debit_halalas ? halalasToInput(l.debit_halalas) : '', credit: l.credit_halalas ? halalasToInput(l.credit_halalas) : '', description: l.description ?? '' }))
+    : [{ account_id: '', debit: '', credit: '', description: '' }, { account_id: '', debit: '', credit: '', description: '' }]);
   const s = useSubmit(() => {});
   const postable = accounts.filter((a) => !a.is_group && a.is_active && !a.manual_blocked);
   const totD = lines.reduce((t, l) => t + (parseSAR(l.debit || '0') ?? 0), 0);
   const totC = lines.reduce((t, l) => t + (parseSAR(l.credit || '0') ?? 0), 0);
   const upd = (i: number, patch: Partial<(typeof lines)[number]>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   return (
-    <Modal wide title="قيد يدوي" onClose={onClose} footer={<><Button onClick={onClose}>إلغاء</Button><Button variant="primary" type="submit" form="je-form" loading={s.busy} disabled={totD !== totC || !totD}>ترحيل القيد</Button></>}>
+    <Modal wide title={edit ? `تعديل القيد ${edit.entry.entry_number}` : 'قيد يدوي'} onClose={onClose} footer={<><Button onClick={onClose}>إلغاء</Button><Button variant="primary" type="submit" form="je-form" loading={s.busy} disabled={totD !== totC || !totD}>{edit ? 'حفظ التعديل' : 'ترحيل القيد'}</Button></>}>
       <form id="je-form" onSubmit={(e) => {
         e.preventDefault();
         s.run(async () => {
           const body = { ...f, lines: lines.filter((l) => l.account_id).map((l) => ({ account_id: l.account_id, debit_halalas: parseSAR(l.debit || '0') ?? 0, credit_halalas: parseSAR(l.credit || '0') ?? 0, description: l.description })) };
-          const r = await api.post('/accounting/journal', body);
-          toast('تم ترحيل القيد'); onSaved(r.id);
+          const r = edit ? await api.put(`/accounting/journal/${edit.entry.id}`, { ...body, reason }) : await api.post('/accounting/journal', body);
+          toast(edit ? 'تم تعديل القيد' : 'تم ترحيل القيد'); onSaved(r.id);
         });
       }}>
         <ErrorBox error={s.err} />
-        <p className="small muted" style={{ marginBottom: '.6rem' }}>للأرصدة الافتتاحية والتسويات والتوزيعات على المستفيدين. القيد المرحّل لا يُعدّل ولا يُحذف؛ التصحيح بقيد عكسي.</p>
+        <p className="small muted" style={{ marginBottom: '.6rem' }}>{edit ? 'يحل القيد المصحح محل الأصلي في كل التقارير من تاريخه، ويبقى الأصلي محفوظاً في السجل للمراجعة.' : 'للأرصدة الافتتاحية والتسويات والتوزيعات على المستفيدين. يمكن تعديل القيد اليدوي أو حذفه لاحقاً مع حفظ أثره في السجل.'}</p>
         <div className="form-grid">
           <Field label="التاريخ"><input type="date" className="ltr" value={f.entry_date} max={today} onChange={(e) => setF({ ...f, entry_date: e.target.value })} required /></Field>
           <Field label="البيان" span={2} error={s.fe.description}><input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} required placeholder="مثال: رصيد افتتاحي للحساب البنكي" /></Field>
+          {edit && <Field label="سبب التعديل (إلزامي)" span={3} error={s.fe.reason}><input value={reason} onChange={(e) => setReason(e.target.value)} required placeholder="مثال: المبلغ الصحيح حسب كشف البنك" /></Field>}
         </div>
         <div className="table-wrap" style={{ marginTop: '.8rem' }}><table className="table compact">
           <thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th><th>بيان السطر</th><th></th></tr></thead>
@@ -174,7 +178,7 @@ function ManualEntryModal({ accounts, onClose, onSaved }: { accounts: any[]; onC
 export function JournalPage() {
   const { can } = useApp();
   const nav = useNavigate();
-  const [f, setF] = useState({ q: '', from: `${todayRiyadh().slice(0, 4)}-01-01`, to: '', source_type: '' });
+  const [f, setF] = useState({ q: '', from: `${todayRiyadh().slice(0, 4)}-01-01`, to: '', source_type: '', show_cancelled: '' });
   const [adding, setAdding] = useState(false);
   const { data, error, loading, reload } = useFetch<{ entries: any[] }>(`/accounting/journal${qs(f)}`);
   const accs = useFetch<{ accounts: any[] }>(adding ? '/accounting/accounts' : null);
@@ -194,6 +198,7 @@ export function JournalPage() {
             <option value="">كل المصادر</option>
             {Object.entries({ accrual: 'استحقاق إيجار', receipt: 'سند قبض', receipt_void: 'إلغاء سند قبض', charge_cancel: 'إلغاء استحقاق', expense: 'مصروف', payment: 'سند صرف', deposit: 'تأمين', manual: 'قيد يدوي', reversal: 'قيد عكسي' }).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+          <label className="row small"><input type="checkbox" checked={f.show_cancelled === '1'} onChange={(e) => setF({ ...f, show_cancelled: e.target.checked ? '1' : '' })} /> عرض القيود المحذوفة والمعدّلة</label>
         </div>
         <ErrorBox error={error} />
         {loading && !data ? <Loading /> : !list.length ? <Empty icon="log" title="لا توجد قيود في هذه الفترة" /> : (
@@ -201,7 +206,7 @@ export function JournalPage() {
             <thead><tr><th>رقم القيد</th><th>التاريخ</th><th>المصدر</th><th>البيان</th><th>المبلغ</th></tr></thead>
             <tbody>{list.map((e) => (
               <tr key={e.id} className="clickable" onClick={() => nav('/accounting/journal/' + e.id)}>
-                <td className="num"><b>{e.entry_number}</b>{e.reversed_by_number && <span className="badge c-slate" style={{ marginInlineStart: 6 }}>معكوس</span>}</td>
+                <td className="num"><b>{e.entry_number}</b>{e.reversed_by_number && <span className="badge c-slate" style={{ marginInlineStart: 6 }}>{e.source_type === 'manual' ? 'محذوف/معدّل' : 'معكوس'}</span>}</td>
                 <td className="num">{e.entry_date}</td><td><span className={`badge ${e.source_type === 'manual' || e.source_type === 'reversal' ? 'c-yellow' : 'c-gray'}`}>{e.source_label}</span></td>
                 <td>{e.description}</td><td className="num">{formatSAR(e.total_halalas)}</td>
               </tr>))}</tbody>
@@ -219,7 +224,8 @@ export function JournalEntryPage() {
   const nav = useNavigate();
   const toast = useToast();
   const { data, error, loading, reload } = useFetch<any>(`/accounting/journal/${id}`);
-  const [reversing, setReversing] = useState(false);
+  const [mode, setMode] = useState<null | 'edit' | 'delete'>(null);
+  const accs = useFetch<{ accounts: any[] }>(mode === 'edit' ? '/accounting/accounts' : null);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   if (!data) return null;
@@ -232,10 +238,13 @@ export function JournalEntryPage() {
         title={<span className="row">قيد <span className="num">{e.entry_number}</span><span className="badge c-gray">{e.source_label}</span></span>} subtitle={e.description}
         actions={<>
           <Button icon="print" onClick={() => window.print()}>طباعة</Button>
-          {can('accounting.approve') && e.source_type === 'manual' && !e.reversed_by_id && <Button variant="ghost" icon="renew" onClick={() => setReversing(true)}>قيد عكسي</Button>}
+          {can('accounting.approve') && e.source_type === 'manual' && !e.reversed_by_id && <>
+            <Button icon="edit" onClick={() => setMode('edit')}>تعديل</Button>
+            <Button variant="ghost" icon="trash" onClick={() => setMode('delete')}>حذف</Button>
+          </>}
         </>} />
       <PrintHeader title={`قيد يومية ${e.entry_number}`} period={e.entry_date} />
-      {e.reversed_by_id && <div className="alert alert-info"><div>عُكس هذا القيد بالقيد <Link to={'/accounting/journal/' + e.reversed_by_id} className="num">{e.reversed_by_number}</Link>.</div></div>}
+      {e.reversed_by_id && <div className="alert alert-info"><div>{e.source_type === 'manual' ? 'هذا القيد محذوف أو معدّل، وأثره ملغى بالقيد' : 'عُكس هذا القيد بالقيد'} <Link to={'/accounting/journal/' + e.reversed_by_id} className="num">{e.reversed_by_number}</Link>. يبقى هنا للمراجعة فقط.</div></div>}
       {e.reverses_entry_id && <div className="alert alert-info"><div>هذا قيد عكسي للقيد <Link to={'/accounting/journal/' + e.reverses_entry_id} className="num">{e.reverses_number}</Link>.</div></div>}
       <Card>
         <dl className="details">
@@ -258,8 +267,9 @@ export function JournalEntryPage() {
           </tbody>
         </table></div>
       </Card>
-      {reversing && <ReasonModal title={`عكس القيد ${e.entry_number}`} confirmLabel="ترحيل القيد العكسي" note="يُنشأ قيد جديد بعكس الأطراف بتاريخ اليوم، ويبقى القيد الأصلي كما هو."
-        onClose={() => setReversing(false)} onSubmit={async (reason) => { const r = await api.post(`/accounting/journal/${e.id}/reverse`, { reason }); toast('تم ترحيل القيد العكسي'); setReversing(false); reload(); nav('/accounting/journal/' + r.id); }} />}
+      {mode === 'edit' && accs.data && <ManualEntryModal accounts={accs.data.accounts} edit={{ entry: e, lines: data.lines }} onClose={() => setMode(null)} onSaved={(nid) => { setMode(null); nav('/accounting/journal/' + nid); }} />}
+      {mode === 'delete' && <ReasonModal danger title={`حذف القيد ${e.entry_number}`} confirmLabel="حذف القيد" note="يُلغى أثر القيد من كل التقارير من تاريخه، ويُخفى من قائمة القيود، ويبقى محفوظاً في السجل للمراجعة."
+        onClose={() => setMode(null)} onSubmit={async (reason) => { await api.del(`/accounting/journal/${e.id}?reason=${encodeURIComponent(reason)}`); toast('تم حذف القيد'); setMode(null); nav('/accounting/journal'); }} />}
     </>
   );
 }

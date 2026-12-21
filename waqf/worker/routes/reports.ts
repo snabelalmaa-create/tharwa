@@ -100,7 +100,7 @@ const BUILDERS: Record<string, Builder> = {
       db.prepare(`SELECT COALESCE(SUM(amount_halalas), 0) AS v FROM expenses WHERE voided_at IS NULL AND approval_status = 'approved' AND expense_date BETWEEN ? AND ?`).bind(p.from, p.to),
       db.prepare(`SELECT COUNT(*) AS n FROM maintenance_requests WHERE status IN ('open','in_progress','on_hold')`),
     ]);
-    const due = await db.prepare(`SELECT COALESCE(SUM(amount_halalas), 0) AS due, COALESCE(SUM(MIN(paid_halalas, amount_halalas)), 0) AS paid FROM v_charges WHERE status = 'open' AND due_date BETWEEN ? AND ?`)
+    const due = await db.prepare(`SELECT COALESCE(SUM(amount_halalas), 0) AS due, COALESCE(SUM(MIN(paid_halalas, amount_halalas)), 0) AS paid FROM v_charges WHERE status = 'open' AND is_opening = 0 AND due_date BETWEEN ? AND ?`)
       .bind(p.from, p.to < todayRiyadh() ? p.to : todayRiyadh()).first<any>();
     const rentable = list.filter((u) => u.display_status !== 'unavailable').length;
     const rented = list.filter((u) => u.display_status === 'rented').length;
@@ -253,7 +253,7 @@ const BUILDERS: Record<string, Builder> = {
       db.prepare(`SELECT substr(r.paid_on, 1, ${len}) AS k, u.unit_type, COUNT(*) AS n, SUM(r.amount_halalas) AS v FROM receipts r JOIN units u ON u.id = r.unit_id
         WHERE r.voided_at IS NULL AND r.paid_on BETWEEN ? AND ?${typeF(p)} GROUP BY k, u.unit_type`).bind(p.from, p.to),
       db.prepare(`SELECT substr(ch.due_date, 1, ${len}) AS k, SUM(ch.amount_halalas) AS due, SUM(MIN(ch.paid_halalas, ch.amount_halalas)) AS paid FROM v_charges ch
-        JOIN contracts k2 ON k2.id = ch.contract_id JOIN units u ON u.id = k2.unit_id WHERE ch.status = 'open' AND ch.due_date BETWEEN ? AND ?${typeF(p)} GROUP BY k`).bind(p.from, p.to < today ? p.to : today),
+        JOIN contracts k2 ON k2.id = ch.contract_id JOIN units u ON u.id = k2.unit_id WHERE ch.status = 'open' AND ch.is_opening = 0 AND ch.due_date BETWEEN ? AND ?${typeF(p)} GROUP BY k`).bind(p.from, p.to < today ? p.to : today),
     ]);
     const map = new Map<string, any>();
     const row = (k: string) => map.get(k) ?? (map.set(k, { period: k, receipts: 0, apartments: 0, shops: 0, collected: 0, due: 0, due_paid: 0 }), map.get(k));

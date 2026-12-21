@@ -77,7 +77,7 @@ export function entryStatements(db: D1Database, e: EntryDraft): { id: string; st
   return { id, stmts };
 }
 
-type SysKey = 'ar' | 'advance' | 'deposits' | 'payables' | 'rev_apartment' | 'rev_shop' | 'rev_other';
+type SysKey = 'ar' | 'advance' | 'deposits' | 'payables' | 'rev_apartment' | 'rev_shop' | 'rev_other' | 'equity';
 
 /** يرحّل كل العمليات التي لم تُرحّل بعد. يعيد عدد القيود المنشأة. */
 export async function syncLedger(env: Env, opts: { today?: string; limit?: number } = {}): Promise<{ posted: number; failed: number }> {
@@ -92,10 +92,10 @@ export async function syncLedger(env: Env, opts: { today?: string; limit?: numbe
     db.prepare("SELECT source_id FROM journal_entries WHERE source_type = 'accrual'"),
     db.prepare(`SELECT l.charge_id, SUM(l.credit_halalas) - SUM(l.debit_halalas) AS bal FROM journal_lines l JOIN accounts a ON a.id = l.account_id
                 WHERE a.system_key = 'advance' AND l.charge_id IS NOT NULL GROUP BY l.charge_id HAVING bal <> 0`),
-    db.prepare(`SELECT ch.id, ch.seq, ch.due_date, ch.amount_halalas, k.id AS contract_id, k.contract_number, k.tenant_id, k.unit_id, u.unit_type, u.unit_number
+    db.prepare(`SELECT ch.id, ch.seq, ch.due_date, ch.amount_halalas, ch.is_opening, k.id AS contract_id, k.contract_number, k.tenant_id, k.unit_id, u.unit_type, u.unit_number
                 FROM charges ch JOIN contracts k ON k.id = ch.contract_id JOIN units u ON u.id = k.unit_id
                 WHERE ch.status = 'open' AND ch.due_date <= ? AND ${NOT_POSTED('accrual', 'ch.id')} ORDER BY ch.due_date, ch.seq LIMIT ?`).bind(today, limit),
-    db.prepare(`SELECT ch.id, ch.seq, ch.amount_halalas, ch.cancelled_at, k.id AS contract_id, k.contract_number, k.tenant_id, k.unit_id, u.unit_type
+    db.prepare(`SELECT ch.id, ch.seq, ch.amount_halalas, ch.cancelled_at, ch.is_opening, k.id AS contract_id, k.contract_number, k.tenant_id, k.unit_id, u.unit_type
                 FROM charges ch JOIN contracts k ON k.id = ch.contract_id JOIN units u ON u.id = k.unit_id
                 WHERE ch.status = 'cancelled' AND EXISTS (SELECT 1 FROM journal_entries je WHERE je.source_type = 'accrual' AND je.source_id = ch.id)
                   AND ${NOT_POSTED('charge_cancel', 'ch.id')} LIMIT ?`).bind(limit),
@@ -121,6 +121,8 @@ export async function syncLedger(env: Env, opts: { today?: string; limit?: numbe
   const allocBy = new Map<string, { charge_id: string; amount_halalas: number }[]>();
   for (const a of allocs.results as any[]) allocBy.set(a.receipt_id, [...(allocBy.get(a.receipt_id) ?? []), a]);
   const rev = (t: string) => (t === 'shop' ? acc.rev_shop : acc.rev_apartment);
+  // الرصيد السابق للمستأجر يقابله حساب الأرصدة الافتتاحية لا الإيراد
+  const creditOf = (ch: { is_opening?: number; unit_type: string }) => (ch.is_opening ? acc.equity : rev(ch.unit_type));
 
   const drafts: EntryDraft[] = [];
 
@@ -129,14 +131,14 @@ export async function syncLedger(env: Env, opts: { today?: string; limit?: numbe
     const ctx = { unit_id: ch.unit_id, contract_id: ch.contract_id, tenant_id: ch.tenant_id, charge_id: ch.id };
     const lines: Line[] = [
       { account_id: acc.ar, debit: ch.amount_halalas, ...ctx },
-      { account_id: rev(ch.unit_type), credit: ch.amount_halalas, ...ctx },
+      { account_id: creditOf(ch), credit: ch.amount_halalas, ...ctx },
     ];
     const prepaid = Math.min(advBal.get(ch.id) ?? 0, ch.amount_halalas);
     if (prepaid > 0) {
       lines.push({ account_id: acc.advance, debit: prepaid, description: 'تحويل المقبوض مقدماً', ...ctx }, { account_id: acc.ar, credit: prepaid, description: 'تحويل المقبوض مقدماً', ...ctx });
       advBal.set(ch.id, (advBal.get(ch.id) ?? 0) - prepaid);
     }
-    drafts.push({ date: ch.due_date, description: `استحقاق الدفعة ${ch.seq} – العقد ${ch.contract_number} – الوحدة ${ch.unit_number}`, source_type: 'accrual', source_id: ch.id, lines });
+    drafts.push({ date: ch.due_date, description: ch.is_opening ? `رصيد سابق للمستأجر – العقد ${ch.contract_number} – الوحدة ${ch.unit_number}` : `استحقاق الدفعة ${ch.seq} – العقد ${ch.contract_number} – الوحدة ${ch.unit_number}`, source_type: 'accrual', source_id: ch.id, lines });
     isAccrued.add(ch.id);
   }
   // 2) عكس استحقاق الدفعات الملغاة
@@ -145,7 +147,7 @@ export async function syncLedger(env: Env, opts: { today?: string; limit?: numbe
     drafts.push({
       date: riyadhDate(ch.cancelled_at ?? new Date().toISOString()), description: `عكس استحقاق الدفعة الملغاة ${ch.seq} – العقد ${ch.contract_number}`,
       source_type: 'charge_cancel', source_id: ch.id,
-      lines: [{ account_id: rev(ch.unit_type), debit: ch.amount_halalas, ...ctx }, { account_id: acc.ar, credit: ch.amount_halalas, ...ctx }],
+      lines: [{ account_id: creditOf(ch), debit: ch.amount_halalas, ...ctx }, { account_id: acc.ar, credit: ch.amount_halalas, ...ctx }],
     });
   }
   // 3) سندات القبض

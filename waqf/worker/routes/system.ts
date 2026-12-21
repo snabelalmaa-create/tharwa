@@ -81,7 +81,7 @@ dashboard.get('/summary', requirePerm('dashboard.view'), async (c) => {
     db.prepare(`SELECT substr(r.paid_on, 1, 7) AS m, SUM(r.amount_halalas) AS v FROM receipts r JOIN units u ON u.id = r.unit_id
       WHERE r.voided_at IS NULL AND r.paid_on BETWEEN ? AND ?${uf} GROUP BY m`).bind(yFrom, yTo, ...ua),
     db.prepare(`SELECT substr(ch.due_date, 1, 7) AS m, SUM(ch.amount_halalas) AS v FROM charges ch JOIN contracts k ON k.id = ch.contract_id JOIN units u ON u.id = k.unit_id
-      WHERE ch.status = 'open' AND ch.due_date BETWEEN ? AND ?${uf} GROUP BY m`).bind(yFrom, yTo, ...ua),
+      WHERE ch.status = 'open' AND ch.is_opening = 0 AND ch.due_date BETWEEN ? AND ?${uf} GROUP BY m`).bind(yFrom, yTo, ...ua),
     db.prepare(`SELECT COALESCE(SUM(r.amount_halalas), 0) AS collected_month FROM receipts r JOIN units u ON u.id = r.unit_id
       WHERE r.voided_at IS NULL AND substr(r.paid_on, 1, 7) = ?${uf}`).bind(month, ...ua),
     db.prepare(`SELECT u.unit_type, COALESCE(SUM(r.amount_halalas), 0) AS v FROM receipts r JOIN units u ON u.id = r.unit_id
@@ -104,9 +104,9 @@ dashboard.get('/summary', requirePerm('dashboard.view'), async (c) => {
       COALESCE(SUM(MIN(ch.paid_halalas, ch.amount_halalas)), 0) AS paid_total,
       COALESCE(SUM(CASE WHEN substr(ch.due_date, 1, 7) = ?3 THEN ch.amount_halalas ELSE 0 END), 0) AS due_month
     FROM v_charges ch JOIN contracts k ON k.id = ch.contract_id JOIN units u ON u.id = k.unit_id
-    WHERE ch.status = 'open' AND ch.due_date BETWEEN ?1 AND ?2${uf}`).bind(yFrom, today < yTo ? today : yTo, month, ...ua).first<any>();
+    WHERE ch.status = 'open' AND ch.is_opening = 0 AND ch.due_date BETWEEN ?1 AND ?2${uf}`).bind(yFrom, today < yTo ? today : yTo, month, ...ua).first<any>();
   const dueMonth = await db.prepare(`SELECT COALESCE(SUM(ch.amount_halalas), 0) AS v FROM charges ch JOIN contracts k ON k.id = ch.contract_id JOIN units u ON u.id = k.unit_id
-    WHERE ch.status = 'open' AND substr(ch.due_date, 1, 7) = ?${uf}`).bind(month, ...ua).first<{ v: number }>();
+    WHERE ch.status = 'open' AND ch.is_opening = 0 AND substr(ch.due_date, 1, 7) = ?${uf}`).bind(month, ...ua).first<{ v: number }>();
 
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const mapOf = (r: D1Result) => new Map((r.results as any[]).map((x) => [x.m ?? x.y ?? x.unit_type, x.v as number]));

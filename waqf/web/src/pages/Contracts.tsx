@@ -255,6 +255,7 @@ export function ContractDetailPage() {
   const { data, error, loading, reload } = useFetch<any>(`/contracts/${id}`);
   const [tab, setTab] = useState<'schedule' | 'receipts' | 'events' | 'files' | 'terms' | 'deposit'>('schedule');
   const [op, setOp] = useState<Op>(null);
+  const [ob, setOb] = useState<null | 'new' | { edit: any } | { del: any }>(null);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   if (!data) return null;
@@ -275,6 +276,7 @@ export function ContractDetailPage() {
           {can('contracts.update') && active && <Button icon="edit" onClick={() => setOp('rent')}>تعديل القيمة</Button>}
           {can('contracts.update') && active && <Button icon="x" onClick={() => setOp('close')}>إنهاء / فسخ</Button>}
           {can('contracts.update') && !active && <Button icon="key" onClick={() => setOp('moveout')}>{k.move_out_date ? 'تحديث الإخلاء والتسليم' : 'تسجيل الإخلاء والتسليم'}</Button>}
+          {can('collections.approve') && !data.charges.some((c: any) => c.is_opening && c.status === 'open') && <Button icon="wallet" onClick={() => setOb('new')}>رصيد سابق</Button>}
           {can('contracts.print') && <Button icon="print" onClick={() => window.print()}>طباعة</Button>}
         </>}
       />
@@ -334,14 +336,16 @@ export function ContractDetailPage() {
             <thead><tr><th>#</th><th>تاريخ الاستحقاق</th><th>الفترة</th><th>المبلغ</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th className="no-print" /></tr></thead>
             <tbody>{data.charges.map((c: any) => (
               <tr key={c.id} style={{ opacity: c.status === 'cancelled' ? 0.5 : 1 }}>
-                <td className="num">{c.seq}</td>
+                <td className="num">{c.is_opening ? <span className="badge c-purple">رصيد سابق</span> : c.seq}</td>
                 <td className="num">{c.due_date}</td>
                 <td className="num small muted">{c.period_start ? `${c.period_start} → ${c.period_end}` : '—'}{c.description && <div>{c.description}</div>}{c.cancel_reason && <div>{c.cancel_reason}</div>}</td>
                 <td className="num">{c.status === 'cancelled' ? <s>{formatSAR(c.amount_halalas)}</s> : formatSAR(c.amount_halalas)}</td>
                 <td className="num">{c.paid_halalas ? formatSAR(c.paid_halalas) : '—'}</td>
                 <td className="num">{c.outstanding_halalas ? formatSAR(c.outstanding_halalas) : '—'}</td>
                 <td><ChargeStateBadge state={c.state} /></td>
-                <td className="no-print">{can('collections.approve') && c.status === 'open' && c.paid_halalas === 0 && <button className="icon-btn" title="إلغاء الدفعة" onClick={() => setOp({ cancel: c })}><Icon name="x" size={15} /></button>}</td>
+                <td className="no-print">{can('collections.approve') && c.status === 'open' && c.paid_halalas === 0 && (c.is_opening
+                  ? <span className="row" style={{ gap: 2 }}><button className="icon-btn" title="تعديل الرصيد السابق" onClick={() => setOb({ edit: c })}><Icon name="edit" size={15} /></button><button className="icon-btn" title="حذف الرصيد السابق" onClick={() => setOb({ del: c })}><Icon name="trash" size={15} /></button></span>
+                  : <button className="icon-btn" title="إلغاء الدفعة" onClick={() => setOp({ cancel: c })}><Icon name="x" size={15} /></button>)}</td>
               </tr>))}</tbody>
           </table></div>
         </Card>
@@ -391,6 +395,10 @@ export function ContractDetailPage() {
       {op && typeof op === 'object' && <ReasonModal title={`إلغاء الدفعة رقم ${op.cancel.seq} (${formatSAR(op.cancel.amount_halalas)})`} danger confirmLabel="إلغاء الدفعة"
         note="لا تُحذف الدفعة؛ تبقى في السجل بحالة «ملغي» ولا تُحتسب ضمن المستحقات." onClose={() => setOp(null)}
         onSubmit={async (reason) => { await api.post(`/charges/${op.cancel.id}/cancel`, { reason }); toast('تم إلغاء الدفعة'); done(); }} />}
+      {(ob === 'new' || (ob && 'edit' in ob)) && <OpeningBalanceModal contractId={k.id} charge={ob === 'new' ? null : ob.edit} onClose={() => setOb(null)} onDone={() => { setOb(null); setTab('schedule'); reload(); }} />}
+      {ob && typeof ob === 'object' && 'del' in ob && <ReasonModal danger title={`حذف الرصيد السابق (${formatSAR(ob.del.amount_halalas)})`} confirmLabel="حذف"
+        note="يُلغى أثره من حساب المستأجر والقيود، ويبقى محفوظاً في سجل التغييرات للمراجعة." onClose={() => setOb(null)}
+        onSubmit={async (reason) => { await api.del(`/contracts/${k.id}/opening-balance/${ob.del.id}?reason=${encodeURIComponent(reason)}`); toast('تم حذف الرصيد السابق'); setOb(null); reload(); }} />}
     </>
   );
 }
@@ -581,6 +589,38 @@ function MoveOutModal({ k, onClose, onDone }: { k: any; onClose: () => void; onD
           <Field label="تاريخ الإخلاء" error={s.fe.move_out_date}><input type="date" className="ltr" value={f.move_out_date} onChange={(e) => setF({ ...f, move_out_date: e.target.value })} required /></Field>
           <Field label="تاريخ تسليم الوحدة" error={s.fe.handover_date}><input type="date" className="ltr" value={f.handover_date} onChange={(e) => setF({ ...f, handover_date: e.target.value })} /></Field>
           <Field label="ملاحظات حالة الوحدة عند التسليم" error={s.fe.handover_notes}><textarea value={f.handover_notes} onChange={(e) => setF({ ...f, handover_notes: e.target.value })} placeholder="العدادات، المفاتيح، الملاحظات…" /></Field>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** الرصيد السابق على المستأجر عند بدء استخدام النظام: ذمة عليه مقابل الأرصدة الافتتاحية، لا إيراد جديد. */
+function OpeningBalanceModal({ contractId, charge, onClose, onDone }: { contractId: string; charge: any | null; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const today = todayRiyadh();
+  const [f, setF] = useState({ amount: charge ? halalasToInput(charge.amount_halalas) : '', as_of: charge?.due_date ?? today, description: charge?.description ?? 'رصيد سابق مستحق قبل بدء استخدام النظام', reason: '' });
+  const s = useSubmit(onDone);
+  return (
+    <Modal title={charge ? 'تعديل الرصيد السابق' : 'تسجيل رصيد سابق على المستأجر'} onClose={onClose} footer={<><Button onClick={onClose}>إلغاء</Button><Button variant="primary" type="submit" form="ob-form" loading={s.busy}>حفظ</Button></>}>
+      <form id="ob-form" onSubmit={(e) => {
+        e.preventDefault();
+        s.run(async () => {
+          const amount_halalas = parseSAR(f.amount);
+          if (!amount_halalas) throw new ApiError(400, 'أدخل مبلغاً صحيحاً', 'bad_request', { amount_halalas: 'مبلغ غير صحيح' });
+          const body = { amount_halalas, as_of: f.as_of, description: f.description };
+          if (charge) await api.put(`/contracts/${contractId}/opening-balance/${charge.id}`, { ...body, reason: f.reason });
+          else await api.post(`/contracts/${contractId}/opening-balance`, body);
+          toast(charge ? 'تم تعديل الرصيد السابق' : 'تم تسجيل الرصيد السابق');
+        });
+      }}>
+        <ErrorBox error={s.err} />
+        <p className="small muted" style={{ marginBottom: '.8rem' }}>المبلغ المتبقي على المستأجر من فترة ما قبل النظام. يُسجّل ذمة عليه مقابل حساب «الأرصدة الافتتاحية» وليس إيراداً جديداً، ويُسدَّد أولاً من سندات القبض القادمة. يمكن تعديله أو حذفه ما لم يُسدد منه شيء.</p>
+        <div className="form-grid">
+          <Field label="المبلغ (ر.س)" error={s.fe.amount_halalas}><MoneyInput value={f.amount} onChange={(v) => setF({ ...f, amount: v })} required /></Field>
+          <Field label="تاريخ الرصيد" hint="تاريخ استحقاقه أو تاريخ كشف الحساب" error={s.fe.as_of}><input type="date" className="ltr" value={f.as_of} max={today} onChange={(e) => setF({ ...f, as_of: e.target.value })} required /></Field>
+          <Field label="البيان" span={3} error={s.fe.description}><input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} required maxLength={300} /></Field>
+          {charge && <Field label="سبب التعديل (إلزامي)" span={3} error={s.fe.reason}><input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} required /></Field>}
         </div>
       </form>
     </Modal>

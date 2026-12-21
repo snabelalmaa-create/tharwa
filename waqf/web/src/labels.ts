@@ -21,7 +21,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   unit: 'وحدة', floor: 'دور', property: 'مبنى', user: 'مستخدم', role: 'دور صلاحيات', settings: 'الإعدادات', backup: 'نسخ احتياطي',
   tenant: 'مستأجر', contract: 'عقد', receipt: 'سند قبض', cash_account: 'صندوق/حساب بنكي', expense: 'مصروف', expense_payment: 'سند صرف',
   vendor: 'مورد', maintenance: 'طلب صيانة', deposit: 'تأمين', account: 'حساب محاسبي', journal_entry: 'قيد يومية', governance: 'سجل حوكمة',
-  report: 'تقرير', audit: 'سجل التدقيق', tenant_account: 'حساب بوابة المستأجر',
+  report: 'تقرير', audit: 'سجل التدقيق', tenant_account: 'حساب بوابة المستأجر', opening_balance: 'رصيد سابق لمستأجر',
 };
 
 export function fmtValue(key: string, v: unknown): string {
