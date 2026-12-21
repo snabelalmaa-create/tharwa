@@ -333,6 +333,7 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px;font-w
   </div>
   <label class="f">الموقع (يظهر على كل إعلان)</label>
   <input class="inp" id="sLoc" placeholder="رجال ألمع - الحبيل - مقابل صراف الراجحي" />
+  <div class="switch"><span>شعار منصة إحسان أعلى الإعلان</span><input type="checkbox" id="sEhsan" /></div>
   <label class="f">هاشتاقات تنضاف لوصف كل منشور</label>
   <input class="inp" id="sTags" placeholder="#سنابل #عروض #تخفيضات" />
   <label class="f">مفتاح Claude (التعرّف على المنتج وكتابة اسمه)</label>
@@ -367,7 +368,7 @@ const W = 1080, H = 1920;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const LS = 'sanabelStudio.settings.v1';
-const DEF = {brand:'سنابل', snap:'@snabel.almaa', tt:'', loc:'رجال ألمع - الحبيل - مقابل صراف الراجحي', voiceOn:false, voice:'ash', claudeKey:'', tts:'openai', azKey:'', azReg:'uaenorth', azVoice:'ar-SA-HamedNeural', cur:'ر.س', dur:8, tags:'#أسواق_سنابل_ألمع #رجال_ألمع #الحبيل #عروض #تخفيضات', key:''};
+const DEF = {brand:'سنابل', snap:'@snabel.almaa', tt:'', loc:'رجال ألمع - الحبيل - مقابل صراف الراجحي', voiceOn:false, voice:'ash', claudeKey:'', tts:'openai', azKey:'', azReg:'uaenorth', azVoice:'ar-SA-HamedNeural', cur:'ر.س', dur:8, ehsan:true, tags:'#أسواق_سنابل_ألمع #رجال_ألمع #الحبيل #عروض #تخفيضات', key:''};
 const settings = Object.assign({}, DEF, JSON.parse(localStorage.getItem(LS) || '{}'));
 if (!settings.snap) settings.snap = DEF.snap; if (settings.loc == null) settings.loc = DEF.loc;
 const S = {photo:null, cutout:null, scene:null, sceneFor:null, template:'noir', ai:'studio', out:'image', videoBlob:null, videoUrl:null, imageBlob:null};
@@ -725,6 +726,17 @@ function drawLogo(x, cx, y, h, time, shine, ring){
   if (ring) { x.strokeStyle = foil(x, cx - pw / 2, cx + pw / 2, shine); x.lineWidth = 3.5; x.stroke(); }
   x.drawImage(LOGO, cx - lw / 2, top + h * .09, lw, h); x.restore();
 }
+// Ehsan (national charity platform) badge: same white card as the shop logo
+const showEhsan = () => settings.ehsan !== false && EHSAN.complete && EHSAN.naturalWidth > 0;
+const ehsanW = h => h * EHSAN.naturalWidth / EHSAN.naturalHeight + h * .26;
+function drawEhsan(x, cx, y, h, time, shine, ring){
+  if (!showEhsan()) return;
+  const lt = ease.out(seg(time, .35, .9)); if (lt <= 0) return;
+  const lw = h * EHSAN.naturalWidth / EHSAN.naturalHeight, pw = lw + h * .26, ph = h * 1.18, top = y + 20 * (1 - lt);
+  x.save(); x.globalAlpha *= lt; x.shadowColor = '#0007'; x.shadowBlur = 30; x.shadowOffsetY = 10; x.fillStyle = '#ffffff'; x.beginPath(); x.roundRect(cx - pw / 2, top, pw, ph, h * .2); x.fill(); x.shadowColor = '#0000';
+  if (ring) { x.strokeStyle = foil(x, cx - pw / 2, cx + pw / 2, shine); x.lineWidth = 3.5; x.stroke(); }
+  x.drawImage(EHSAN, cx - lw / 2, top + h * .09, lw, h); x.restore();
+}
 function sceneShade(x){
   let g = x.createLinearGradient(0, 0, 0, 470); g.addColorStop(0, '#000000b0'); g.addColorStop(1, '#0000'); x.fillStyle = g; x.fillRect(0, 0, W, 470);
   g = x.createLinearGradient(0, 1000, 0, H); g.addColorStop(0, '#0000'); g.addColorStop(.3, '#000000a8'); g.addColorStop(1, '#000000ee'); x.fillStyle = g; x.fillRect(0, 1000, W, H - 1000);
@@ -757,7 +769,10 @@ function drawLux(x, time, T, d, scene, product){
   // thin double frame
   x.save(); x.globalAlpha = fadeIn * .9; x.strokeStyle = line; x.lineWidth = 2; x.strokeRect(44, 44, W - 88, H - 88); x.globalAlpha = fadeIn * .45; x.lineWidth = 1; x.strokeRect(58, 58, W - 116, H - 116); x.restore();
   x.direction = 'rtl'; x.textBaseline = 'alphabetic';
-  drawLogo(x, W / 2, 118, 140, time, shine, true);
+  if (showEhsan() && LOGO.naturalWidth) { // shop logo (right) and Ehsan (left), centred as a pair
+    const h = 130, lw = h * LOGO.naturalWidth / LOGO.naturalHeight + h * .26, ew = ehsanW(h), gap = 26, l = (W - lw - gap - ew) / 2;
+    drawLogo(x, l + ew + gap + lw / 2, 122, h, time, shine, true); drawEhsan(x, l + ew / 2, 122, h, time, shine, true);
+  } else drawLogo(x, W / 2, 118, 140, time, shine, true);
   // tagline between hairlines
   const tt = ease.out(seg(time, .8, .9));
   if (tt > 0) { x.save(); x.globalAlpha = tt; x.textAlign = 'center'; const fs = fitFont(x, d.tag, 600, 42, 600, FONT_AR); x.font = `600 ${fs}px ${FONT_AR}`;
@@ -819,8 +834,11 @@ function drawPop(x, time, T, d, scene, product){
   x.direction = 'rtl'; x.textBaseline = 'alphabetic';
   // header: logo on the right, headline ribbon on the left
   drawLogo(x, W - 74 - 85, 118, 124, time, 0, false);
+  let hdrL = W - 74 - 180;   // left edge of the header logos
+  if (showEhsan()) { const lw = LOGO.naturalWidth ? 124 * LOGO.naturalWidth / LOGO.naturalHeight + 124 * .26 : 160, ew = ehsanW(124), ex = W - 74 - 85 - lw / 2 - 18 - ew / 2;
+    drawEhsan(x, ex, 118, 124, time, 0, false); hdrL = ex - ew / 2; }
   const rt = ease.back(seg(time, .35, .7));
-  if (rt > 0) { const R = T.ribbon, maxW = W - 74 - 180 - 30 - 74; x.save(); x.textAlign = 'center'; const fs = fitFont(x, d.tag, 400, 76, maxW - 70, FONT_POP, 40); x.font = `400 ${fs}px ${FONT_POP}`;
+  if (rt > 0) { const R = T.ribbon, maxW = hdrL - 30 - 74; x.save(); x.textAlign = 'center'; const fs = fitFont(x, d.tag, 400, 76, maxW - 70, FONT_POP, 40); x.font = `400 ${fs}px ${FONT_POP}`;
     const tw = Math.min(maxW, x.measureText(d.tag).width + 80), cx = 74 + tw / 2, cy = 196; x.translate(cx, cy); x.rotate(-.035); x.scale(rt, rt);
     x.shadowColor = '#0006'; x.shadowBlur = 20; x.shadowOffsetY = 8; x.fillStyle = scene ? '#ffe14d' : R[0];
     x.beginPath(); x.moveTo(-tw / 2 + 18, -58); x.lineTo(tw / 2, -58); x.lineTo(tw / 2 - 18, 58); x.lineTo(-tw / 2, 58); x.closePath(); x.fill(); x.shadowColor = '#0000';
@@ -889,7 +907,8 @@ function drawFrame(x, time, opts = {}){
 }
 const STATIC_T = 7.2;
 const LOGO = new Image(); LOGO.src = 'logo.png';
-const logoReady = LOGO.decode().catch(() => {});
+const EHSAN = new Image(); EHSAN.src = 'ehsan.png';
+const logoReady = Promise.allSettled([LOGO.decode(), EHSAN.decode()]);
 const fontsReady = Promise.all(['900 60px Tajawal', '700 60px "El Messiri"', '600 60px "El Messiri"', '400 40px Amiri', '700 60px "Playfair Display"', '500 40px "Playfair Display"', '400 60px Lalezar', '400 60px Anton'].map(f => document.fonts.load(f, 'سنابل 199'))).catch(() => {});
 
 /* =========================== Template strips =========================== */
@@ -1131,7 +1150,7 @@ $('#setBg').onclick = () => closeSheet('set');
 $('#openSettings').onclick = async () => {
   if (settings.pinHash && !unlocked) { if (!(await askPin())) return; unlocked = true; }
   $('#sBrand').value = settings.brand; $('#sSnap').value = settings.snap; $('#sTT').value = settings.tt; $('#sCur').value = settings.cur;
-  $('#sDur').value = String(settings.dur); $('#sTags').value = settings.tags; $('#sLoc').value = settings.loc; $('#sKey').value = settings.key; $('#sClaudeKey').value = settings.claudeKey; $('#sTts').value = settings.tts; $('#sAzKey').value = settings.azKey; $('#sAzReg').value = settings.azReg; openSheet('set');
+  $('#sDur').value = String(settings.dur); $('#sTags').value = settings.tags; $('#sLoc').value = settings.loc; $('#sEhsan').checked = settings.ehsan !== false; $('#sKey').value = settings.key; $('#sClaudeKey').value = settings.claudeKey; $('#sTts').value = settings.tts; $('#sAzKey').value = settings.azKey; $('#sAzReg').value = settings.azReg; openSheet('set');
 };
 // check each key against its service (free calls that only list models / issue a token)
 async function testKeys(){
@@ -1155,7 +1174,7 @@ $('#testKeys').onclick = testKeys;
 $('#saveSettings').onclick = () => {
   if (/\S+@\S+\.\w+/.test($('#sTags').value)) { $('#sTags').value = $('#sTags').value.replace(/\S+@\S+\.\w+/g, '').trim() || DEF.tags; toast('شلت الإيميل من خانة الهاشتاقات — هذي الخانة تنكتب في وصف كل منشور', 5000); }
   const h = v => { v = v.trim(); return v && !v.startsWith('@') ? '@' + v : v; };
-  Object.assign(settings, {pinHash: settings.pinHash, brand: $('#sBrand').value.trim() || 'سنابل', snap: h($('#sSnap').value), tt: h($('#sTT').value), cur: $('#sCur').value.trim() || 'ر.س', dur: +$('#sDur').value, tags: $('#sTags').value.trim(), loc: $('#sLoc').value.trim(), key: $('#sKey').value.trim(), claudeKey: $('#sClaudeKey').value.trim(), tts: $('#sTts').value, azKey: $('#sAzKey').value.trim(), azReg: $('#sAzReg').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'uaenorth'});
+  Object.assign(settings, {pinHash: settings.pinHash, brand: $('#sBrand').value.trim() || 'سنابل', snap: h($('#sSnap').value), tt: h($('#sTT').value), cur: $('#sCur').value.trim() || 'ر.س', dur: +$('#sDur').value, tags: $('#sTags').value.trim(), loc: $('#sLoc').value.trim(), ehsan: $('#sEhsan').checked, key: $('#sKey').value.trim(), claudeKey: $('#sClaudeKey').value.trim(), tts: $('#sTts').value, azKey: $('#sAzKey').value.trim(), azReg: $('#sAzReg').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'uaenorth'});
   syncVoiceUI();
   localStorage.setItem(LS, JSON.stringify(settings)); closeSheet('set'); toast('تم الحفظ ✅'); applyBrand(); if (S.photo) buildTemplateStrip(); invalidate(); updateDisc();
 };
@@ -1383,7 +1402,7 @@ async function unpack(b){
   return await new Response(new Blob([b64Bytes(b.slice(1))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
 }
 async function sha(t){ const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sanabel|' + t)); return [...new Uint8Array(h)].map(v => v.toString(16).padStart(2, '0')).join(''); }
-const SHARE_KEYS = ['brand', 'snap', 'tt', 'loc', 'cur', 'dur', 'tags', 'voiceOn', 'voice', 'tts', 'azReg', 'azVoice'], SECRET_KEYS = ['claudeKey', 'key', 'azKey'];
+const SHARE_KEYS = ['brand', 'snap', 'tt', 'loc', 'cur', 'dur', 'tags', 'voiceOn', 'ehsan', 'voice', 'tts', 'azReg', 'azVoice'], SECRET_KEYS = ['claudeKey', 'key', 'azKey'];
 let unlocked = false;
 function lockUI(){ $('#openSettings').textContent = settings.pinHash ? '🔒' : '⚙️'; $('#lockBtn').textContent = settings.pinHash ? '🔓 إلغاء قفل الإعدادات' : '🔒 قفل الإعدادات في هذا الجوال'; }
 async function askPin(msg){ const v = prompt(msg || 'أدخل الرقم السري'); if (v == null) return false; if (await sha(v.trim()) === settings.pinHash) return true; toast('الرقم السري غير صحيح'); return false; }
